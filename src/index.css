@@ -18,52 +18,45 @@
   }
 }
 
-@layer utilities {
-  .glass-dark {
-    @apply bg-card-bg/60 backdrop-blur-xl border border-white/5 shadow-2xl;
-  }
-  
-  .neon-border {
-    @apply border border-primary-purple/30 shadow-[0_0_15px_rgba(124,58,237,0.1)];
-  }
+@utility glass-dark {
+  @apply bg-card-bg/60 backdrop-blur-xl border border-white/5 shadow-2xl;
+}
 
-  .premium-gradient {
-    @apply bg-gradient-to-r from-primary-purple to-secondary-blue;
-  }
+@utility neon-border {
+  @apply border border-primary-purple/30 shadow-[0_0_15px_rgba(124,58,237,0.1)];
+}
 
-  .premium-gradient-text {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-primary-purple to-secondary-blue;
-  }
+@utility premium-gradient {
+  @apply bg-gradient-to-r from-primary-purple to-secondary-blue;
+}
 
-  .animated-bg {
-    background: radial-gradient(circle at 50% 50%, #1e1b4b 0%, #0b0f19 100%);
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: -1;
-  }
+@utility premium-gradient-text {
+  @apply bg-clip-text text-transparent bg-gradient-to-r from-primary-purple to-secondary-blue;
+}
 
-  .particle {
-    position: absolute;
-    background: white;
-    border-radius: 50%;
-    opacity: 0.1;
-    animation: float 20s infinite linear;
-  }
+@utility animated-bg {
+  background: radial-gradient(circle at 50% 50%, #1e1b4b 0%, #0b0f19 100%);
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
 
-  @keyframes float {
-    0% { transform: translateY(0) translateX(0); }
-    100% { transform: translateY(-100vh) translateX(20vw); }
-  }
+@utility particle {
+  position: absolute;
+  background: white;
+  border-radius: 50%;
+  opacity: 0.1;
+  animation: float 20s infinite linear;
+}
 
-  .ripple {
-    position: relative;
-    overflow: hidden;
-  }
+@utility ripple {
+  position: relative;
+  overflow: hidden;
 
-  .ripple::after {
+  &::after {
     content: "";
     display: block;
     position: absolute;
@@ -80,20 +73,47 @@
     transition: transform 0.5s, opacity 1s;
   }
 
-  .ripple:active::after {
+  &:active::after {
     transform: scale(0, 0);
     opacity: 0.3;
     transition: 0s;
   }
+}
 
-  .shake {
-    animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
-  }
+@utility shake {
+  animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+}
 
+@utility skeleton {
+  @apply bg-white/5 animate-pulse rounded-lg;
+  background: linear-gradient(90deg, rgba(255,255,255,0.05) 25%, rgba(255,255,255,0.1) 50%, rgba(255,255,255,0.05) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.5s infinite;
+}
+
+@utility toast-container {
+  @apply fixed top-6 right-6 z-[100] flex flex-col gap-3 pointer-events-none;
+}
+
+@utility toast {
+  @apply glass-dark p-4 rounded-xl neon-border flex items-center gap-3 pointer-events-auto min-w-[300px] shadow-2xl;
+}
+
+@layer utilities {
   @keyframes shake {
     10%, 90% { transform: translate3d(-1px, 0, 0); }
     20%, 80% { transform: translate3d(2px, 0, 0); }
     30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
     40%, 60% { transform: translate3d(4px, 0, 0); }
+  }
+
+  @keyframes float {
+    0% { transform: translateY(0) translateX(0); }
+    100% { transform: translateY(-100vh) translateX(20vw); }
+  }
+
+  @keyframes skeleton-loading {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
   }
 }

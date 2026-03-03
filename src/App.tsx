@@ -22,7 +22,25 @@ import {
   Eye,
   Lock,
   Mail,
-  User
+  User,
+  ArrowRight,
+  ArrowLeft,
+  ArrowDown,
+  ChevronDown,
+  CheckCircle2,
+  Github,
+  Chrome,
+  Smartphone,
+  ShieldCheck,
+  Zap,
+  Bot,
+  Paperclip,
+  Smile,
+  ChevronLeft,
+  Calendar,
+  Clock,
+  ArrowDownCircle,
+  FileText
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -130,27 +148,439 @@ const NOTIFICATIONS = [
 
 // --- Components ---
 
-const StatCard = ({ title, value, change, icon: Icon, trend }: any) => (
+// --- Components ---
+
+const ArrowButton = ({ direction = 'next', onClick, label, variant = 'gradient' }: any) => {
+  const isNext = direction === 'next';
+  const isBack = direction === 'back';
+  const isDown = direction === 'down';
+  const isDownload = direction === 'download';
+
+  if (isDown) {
+    return (
+      <motion.div 
+        animate={{ y: [0, 10, 0] }}
+        transition={{ repeat: Infinity, duration: 2 }}
+        className="flex flex-col items-center gap-2 cursor-pointer opacity-60 hover:opacity-100 transition-opacity"
+        onClick={onClick}
+      >
+        <span className="text-[10px] uppercase font-bold tracking-widest text-white">Scroll Down</span>
+        <ArrowDown size={20} className="text-white" />
+      </motion.div>
+    );
+  }
+
+  if (isDownload) {
+    const [downloading, setDownloading] = useState(false);
+    const [done, setDone] = useState(false);
+
+    const handleDownload = () => {
+      setDownloading(true);
+      setTimeout(() => {
+        setDownloading(false);
+        setDone(true);
+        setTimeout(() => setDone(false), 2000);
+      }, 2000);
+    };
+
+    return (
+      <motion.button
+        whileHover={{ scale: 1.02 }}
+        whileTap={{ scale: 0.98 }}
+        onClick={handleDownload}
+        className="flex items-center gap-3 px-6 py-3 glass-dark rounded-xl border border-white/10 text-white group relative overflow-hidden"
+      >
+        <AnimatePresence mode="wait">
+          {done ? (
+            <motion.div key="done" initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }}>
+              <CheckCircle2 className="text-emerald-500" size={20} />
+            </motion.div>
+          ) : downloading ? (
+            <motion.div key="loading" animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}>
+              <Zap className="text-primary-purple" size={20} />
+            </motion.div>
+          ) : (
+            <motion.div key="arrow" whileHover={{ y: 3 }}>
+              <ArrowDown size={20} className="group-hover:text-primary-purple transition-colors" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <span className="font-bold text-sm">{done ? 'Downloaded' : downloading ? 'Downloading...' : label || 'Download Receipt'}</span>
+        {downloading && (
+          <motion.div 
+            initial={{ width: 0 }}
+            animate={{ width: '100%' }}
+            transition={{ duration: 2 }}
+            className="absolute bottom-0 left-0 h-1 premium-gradient"
+          />
+        )}
+      </motion.button>
+    );
+  }
+
+  return (
+    <motion.button
+      whileHover={{ scale: 1.05 }}
+      whileTap={{ scale: 0.95 }}
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-2 px-6 py-3 rounded-xl font-bold text-sm transition-all group",
+        variant === 'gradient' ? "premium-gradient text-white shadow-lg shadow-primary-purple/20" : "border-2 border-white/10 text-white hover:bg-white/5"
+      )}
+    >
+      {isBack && <ArrowLeft size={18} className="group-hover:-translate-x-1 transition-transform" />}
+      <span>{label}</span>
+      {isNext && <ArrowRight size={18} className="group-hover:translate-x-1 transition-transform" />}
+    </motion.button>
+  );
+};
+
+const AuthPage = ({ onLogin }: { onLogin: () => void }) => {
+  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [showPass, setShowPass] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState(false);
+  const [error, setError] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(false);
+    
+    // Simulate error for demo if email is 'error@test.com'
+    const formData = new FormData(e.target as HTMLFormElement);
+    if (formData.get('email') === 'error@test.com') {
+      setTimeout(() => {
+        setLoading(false);
+        setError(true);
+        setTimeout(() => setError(false), 500);
+      }, 1000);
+      return;
+    }
+
+    setTimeout(() => {
+      setSuccess(true);
+      setTimeout(() => {
+        setLoading(false);
+        onLogin();
+      }, 1000);
+    }, 1500);
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col lg:flex-row bg-dark-bg overflow-hidden relative">
+      {/* Left Side: Illustration & Branding */}
+      <div className="hidden lg:flex lg:w-1/2 premium-gradient relative items-center justify-center p-20 overflow-hidden">
+        <div className="absolute inset-0 opacity-20">
+          {[...Array(30)].map((_, i) => (
+            <motion.div 
+              key={i}
+              animate={{ 
+                y: [Math.random() * 100, Math.random() * -100],
+                opacity: [0.2, 0.5, 0.2]
+              }}
+              transition={{ repeat: Infinity, duration: Math.random() * 5 + 5 }}
+              className="absolute w-1 h-1 bg-white rounded-full"
+              style={{ left: Math.random() * 100 + '%', top: Math.random() * 100 + '%' }}
+            />
+          ))}
+        </div>
+        
+        <motion.div 
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="relative z-10 text-center"
+        >
+          <div className="w-24 h-24 bg-white/10 backdrop-blur-xl rounded-3xl flex items-center justify-center mx-auto mb-8 border border-white/20 shadow-2xl">
+            <Home className="text-white" size={48} />
+          </div>
+          <h1 className="text-6xl font-black text-white mb-6 tracking-tighter">SAMS <span className="text-white/60">PREMIUM</span></h1>
+          <p className="text-xl text-white/80 max-w-md mx-auto leading-relaxed">
+            Experience the next generation of student accommodation management. Seamless, secure, and sophisticated.
+          </p>
+          
+          <div className="mt-12 grid grid-cols-3 gap-8">
+            {[
+              { icon: ShieldCheck, label: 'Secure' },
+              { icon: Zap, label: 'Fast' },
+              { icon: Users, label: 'Social' }
+            ].map((item, i) => (
+              <motion.div 
+                key={i}
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: 0.5 + i * 0.1 }}
+                className="flex flex-col items-center gap-2"
+              >
+                <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center border border-white/10">
+                  <item.icon className="text-white" size={20} />
+                </div>
+                <span className="text-xs font-bold text-white/60 uppercase tracking-widest">{item.label}</span>
+              </motion.div>
+            ))}
+          </div>
+        </motion.div>
+
+        <div className="absolute bottom-10 left-1/2 -translate-x-1/2">
+          <ArrowButton direction="down" />
+        </div>
+      </div>
+
+      {/* Right Side: Auth Form */}
+      <div className="flex-1 flex items-center justify-center p-6 lg:p-20 bg-dark-bg relative">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-primary-purple/10 blur-[120px] rounded-full" />
+        <div className="absolute bottom-0 left-0 w-96 h-96 bg-secondary-blue/10 blur-[120px] rounded-full" />
+        
+        <motion.div 
+          initial={{ opacity: 0, x: 50 }}
+          animate={{ 
+            opacity: 1, 
+            x: error ? [0, -10, 10, -10, 10, 0] : 0 
+          }}
+          transition={{ duration: 0.6, x: { duration: 0.4 } }}
+          className="w-full max-w-md glass-dark p-10 rounded-[32px] neon-border relative z-10"
+        >
+          {/* Mode Toggle */}
+          <div className="flex bg-white/5 p-1 rounded-2xl mb-10 relative">
+            <motion.div 
+              animate={{ x: mode === 'login' ? 0 : '100%' }}
+              className="absolute top-1 left-1 bottom-1 w-[calc(50%-4px)] premium-gradient rounded-xl shadow-lg"
+            />
+            <button 
+              onClick={() => setMode('login')}
+              className={cn(
+                "flex-1 py-3 text-sm font-bold rounded-xl relative z-10 transition-colors",
+                mode === 'login' ? "text-white" : "text-soft-gray/40 hover:text-white"
+              )}
+            >
+              Login
+            </button>
+            <button 
+              onClick={() => setMode('signup')}
+              className={cn(
+                "flex-1 py-3 text-sm font-bold rounded-xl relative z-10 transition-colors",
+                mode === 'signup' ? "text-white" : "text-soft-gray/40 hover:text-white"
+              )}
+            >
+              Sign Up
+            </button>
+          </div>
+
+          <div className="mb-8">
+            <h2 className="text-3xl font-bold text-white mb-2">
+              {mode === 'login' ? 'Welcome Back' : 'Create Account'}
+            </h2>
+            <p className="text-soft-gray/40 text-sm">
+              {mode === 'login' ? 'Enter your credentials to access your dashboard.' : 'Join the most advanced student community today.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-5">
+            {mode === 'signup' && (
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-soft-gray/60 uppercase tracking-widest ml-1">Full Name</label>
+                <div className="relative group">
+                  <User className="absolute left-4 top-1/2 -translate-y-1/2 text-soft-gray/40 group-focus-within:text-primary-purple transition-colors" size={18} />
+                  <input 
+                    required
+                    type="text" 
+                    placeholder="John Doe"
+                    className="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-primary-purple/50 focus:border-primary-purple text-white transition-all"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-soft-gray/60 uppercase tracking-widest ml-1">Email Address</label>
+              <div className="relative group">
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-soft-gray/40 group-focus-within:text-primary-purple transition-colors" size={18} />
+                <input 
+                  required
+                  name="email"
+                  type="email" 
+                  placeholder="alex@example.com"
+                  className="w-full pl-12 pr-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-primary-purple/50 focus:border-primary-purple text-white transition-all"
+                />
+              </div>
+            </div>
+
+            {mode === 'signup' && (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-soft-gray/60 uppercase tracking-widest ml-1">Course</label>
+                  <input 
+                    required
+                    type="text" 
+                    placeholder="B.Tech"
+                    className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-primary-purple/50 focus:border-primary-purple text-white transition-all"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-soft-gray/60 uppercase tracking-widest ml-1">Year</label>
+                  <select className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-primary-purple/50 focus:border-primary-purple text-white transition-all appearance-none">
+                    <option className="bg-dark-bg">1st Year</option>
+                    <option className="bg-dark-bg">2nd Year</option>
+                    <option className="bg-dark-bg">3rd Year</option>
+                    <option className="bg-dark-bg">4th Year</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-soft-gray/60 uppercase tracking-widest ml-1">Password</label>
+              <div className="relative group">
+                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-soft-gray/40 group-focus-within:text-primary-purple transition-colors" size={18} />
+                <input 
+                  required
+                  type={showPass ? 'text' : 'password'} 
+                  placeholder="••••••••"
+                  className="w-full pl-12 pr-12 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-primary-purple/50 focus:border-primary-purple text-white transition-all"
+                />
+                <button 
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-soft-gray/40 hover:text-white transition-colors"
+                >
+                  {showPass ? <Eye size={18} /> : <Eye size={18} className="opacity-40" />}
+                </button>
+              </div>
+            </div>
+
+            {mode === 'login' ? (
+              <div className="flex items-center justify-between px-1">
+                <label className="flex items-center gap-2 cursor-pointer group">
+                  <div className="w-5 h-5 rounded-lg border-2 border-white/10 flex items-center justify-center group-hover:border-primary-purple transition-colors">
+                    <input type="checkbox" className="hidden" />
+                    <div className="w-2 h-2 bg-primary-purple rounded-sm opacity-0 group-hover:opacity-20 transition-opacity" />
+                  </div>
+                  <span className="text-xs text-soft-gray/40 group-hover:text-soft-gray/60 transition-colors">Remember me</span>
+                </label>
+                <button type="button" className="text-xs font-bold text-primary-purple hover:underline">Forgot Password?</button>
+              </div>
+            ) : (
+              <label className="flex items-center gap-3 px-1 cursor-pointer group">
+                <input type="checkbox" required className="w-5 h-5 rounded-lg bg-white/5 border-white/10 text-primary-purple focus:ring-primary-purple" />
+                <span className="text-xs text-soft-gray/40">I agree to the <span className="text-primary-purple font-bold">Terms & Conditions</span></span>
+              </label>
+            )}
+
+            <motion.button
+              whileHover={{ scale: 1.02, boxShadow: '0 20px 40px -10px rgba(124, 58, 237, 0.3)' }}
+              whileTap={{ scale: 0.98 }}
+              disabled={loading}
+              className={cn(
+                "w-full py-4 rounded-2xl font-bold shadow-xl transition-all flex items-center justify-center gap-3 disabled:opacity-50",
+                success ? "bg-emerald-500 text-white shadow-emerald-500/20" : "premium-gradient text-white shadow-primary-purple/20"
+              )}
+            >
+              {success ? (
+                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }}>
+                  <CheckCircle2 size={24} />
+                </motion.div>
+              ) : loading ? (
+                <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1 }}>
+                  <Zap size={20} />
+                </motion.div>
+              ) : (
+                <>
+                  <span>{mode === 'login' ? 'Sign In' : 'Create Account'}</span>
+                  <ArrowRight size={20} />
+                </>
+              )}
+            </motion.button>
+
+            <div className="relative my-8">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-white/5"></div>
+              </div>
+              <div className="relative flex justify-center text-xs uppercase">
+                <span className="bg-dark-bg px-4 text-soft-gray/30 font-bold tracking-widest">Or continue with</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <button type="button" className="flex items-center justify-center gap-3 py-3 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all text-white font-bold text-sm">
+                <Chrome size={18} />
+                Google
+              </button>
+              <button type="button" className="flex items-center justify-center gap-3 py-3 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all text-white font-bold text-sm">
+                <Github size={18} />
+                GitHub
+              </button>
+            </div>
+          </form>
+        </motion.div>
+      </div>
+    </div>
+  );
+};
+
+const AnimatedCounter = ({ value, duration = 2 }: { value: string | number, duration?: number }) => {
+  const [count, setCount] = useState(0);
+  const target = typeof value === 'string' ? parseInt(value.replace(/[^0-9]/g, '')) : value;
+  const prefix = typeof value === 'string' ? value.match(/^[^0-9]*/)?.[0] : '';
+  const suffix = typeof value === 'string' ? value.match(/[0-9]*([^0-9]*)$/)?.[1] : '';
+
+  useEffect(() => {
+    let start = 0;
+    const end = target;
+    if (start === end) return;
+
+    let totalMiliseconds = duration * 1000;
+    let incrementTime = (totalMiliseconds / end);
+
+    let timer = setInterval(() => {
+      start += 1;
+      setCount(start);
+      if (start === end) clearInterval(timer);
+    }, incrementTime);
+
+    return () => clearInterval(timer);
+  }, [target, duration]);
+
+  return <span>{prefix}{count.toLocaleString()}{suffix}</span>;
+};
+
+const StatCard = ({ title, value, change, icon: Icon, trend, loading }: any) => (
   <motion.div 
     whileHover={{ y: -5, scale: 1.02 }}
     className="glass-dark p-6 rounded-2xl flex flex-col gap-4 neon-border"
   >
-    <div className="flex justify-between items-start">
-      <div className="p-3 rounded-xl bg-primary-purple/10 text-primary-purple">
-        <Icon size={24} />
+    {loading ? (
+      <div className="space-y-4">
+        <div className="flex justify-between">
+          <div className="w-12 h-12 skeleton rounded-xl" />
+          <div className="w-16 h-6 skeleton rounded-full" />
+        </div>
+        <div className="space-y-2">
+          <div className="w-24 h-4 skeleton" />
+          <div className="w-32 h-8 skeleton" />
+        </div>
       </div>
-      <div className={cn(
-        "flex items-center gap-1 text-sm font-medium",
-        trend === 'up' ? "text-emerald-500" : "text-rose-500"
-      )}>
-        {trend === 'up' ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
-        {change}%
-      </div>
-    </div>
-    <div>
-      <p className="text-soft-gray/60 text-sm font-medium">{title}</p>
-      <h3 className="text-3xl font-bold text-white mt-1">{value}</h3>
-    </div>
+    ) : (
+      <>
+        <div className="flex justify-between items-start">
+          <div className="p-3 rounded-xl bg-primary-purple/10 text-primary-purple">
+            <Icon size={24} />
+          </div>
+          <div className={cn(
+            "flex items-center gap-1 text-sm font-medium",
+            trend === 'up' ? "text-emerald-500" : "text-rose-500"
+          )}>
+            {trend === 'up' ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+            {change}%
+          </div>
+        </div>
+        <div>
+          <p className="text-soft-gray/60 text-sm font-medium">{title}</p>
+          <h3 className="text-3xl font-bold text-white mt-1">
+            <AnimatedCounter value={value} />
+          </h3>
+        </div>
+      </>
+    )}
   </motion.div>
 );
 
@@ -206,6 +636,21 @@ export default function App() {
   // Chat State
   const [activeChat, setActiveChat] = useState(CONVERSATIONS[0]);
   const [chatMessage, setChatMessage] = useState('');
+  const [toasts, setToasts] = useState<any[]>([]);
+
+  const handleSendMessage = () => {
+    if (!chatMessage.trim()) return;
+    addToast('Message sent!', 'success');
+    setChatMessage('');
+  };
+
+  const addToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4000);
+  };
 
   useEffect(() => {
     if (darkMode) {
@@ -215,128 +660,17 @@ export default function App() {
     }
   }, [darkMode]);
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = () => {
     setLoading(true);
     setTimeout(() => {
       setIsLoggedIn(true);
       setLoading(false);
+      addToast('Welcome back, Alex!', 'success');
     }, 1500);
   };
 
   if (!isLoggedIn) {
-    return (
-      <div className="min-h-screen animated-bg flex items-center justify-center p-4 relative overflow-hidden">
-        {/* Background Particles */}
-        {[...Array(20)].map((_, i) => (
-          <div 
-            key={i} 
-            className="particle" 
-            style={{ 
-              width: Math.random() * 5 + 'px', 
-              height: Math.random() * 5 + 'px', 
-              left: Math.random() * 100 + 'vw', 
-              top: Math.random() * 100 + 'vh',
-              animationDelay: Math.random() * 10 + 's'
-            }} 
-          />
-        ))}
-
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="w-full max-w-5xl grid md:grid-cols-2 glass-dark rounded-2xl overflow-hidden neon-border"
-        >
-          {/* Left Side: Illustration */}
-          <div className="hidden md:flex flex-col justify-center p-12 bg-primary-purple/10 backdrop-blur-sm border-r border-white/5">
-            <motion.div
-              initial={{ scale: 0.8 }}
-              animate={{ scale: 1 }}
-              transition={{ duration: 1, repeat: Infinity, repeatType: 'reverse' }}
-              className="mb-8"
-            >
-              <div className="w-24 h-24 premium-gradient rounded-3xl flex items-center justify-center shadow-2xl shadow-primary-purple/40">
-                <Home size={48} className="text-white" />
-              </div>
-            </motion.div>
-            <h1 className="text-4xl font-bold text-white mb-4">SAMS <span className="text-primary-purple">Premium</span></h1>
-            <p className="text-soft-gray/80 text-lg leading-relaxed">
-              Experience the next generation of Student Accommodation Management. Elegant, fast, and secure.
-            </p>
-            <div className="mt-12 flex gap-4">
-              <div className="flex -space-x-3">
-                {[1,2,3,4].map(i => (
-                  <img 
-                    key={i}
-                    src={`https://picsum.photos/seed/${i+20}/40/40`} 
-                    className="w-10 h-10 rounded-full border-2 border-white/10" 
-                    referrerPolicy="no-referrer"
-                    alt="user"
-                  />
-                ))}
-              </div>
-              <p className="text-soft-gray/60 text-sm flex items-center">Trusted by elite institutions</p>
-            </div>
-          </div>
-
-          {/* Right Side: Login Form */}
-          <div className="p-8 md:p-12 flex flex-col justify-center">
-            <div className="mb-8">
-              <h2 className="text-3xl font-bold text-white">Welcome Back</h2>
-              <p className="text-soft-gray/60 mt-2">Enter your credentials to access your premium workspace.</p>
-            </div>
-
-            <form onSubmit={handleLogin} className="space-y-6">
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-soft-gray/80">Email Address</label>
-                <div className="relative group">
-                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-soft-gray/40 group-focus-within:text-primary-purple transition-colors" size={20} />
-                  <input 
-                    type="email" 
-                    required
-                    placeholder="student@sams.com"
-                    className="w-full pl-12 pr-4 py-3 rounded-xl border border-white/5 bg-white/5 focus:ring-2 focus:ring-primary-purple outline-none transition-all text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-semibold text-soft-gray/80">Password</label>
-                <div className="relative group">
-                  <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-soft-gray/40 group-focus-within:text-primary-purple transition-colors" size={20} />
-                  <input 
-                    type="password" 
-                    required
-                    placeholder="••••••••"
-                    className="w-full pl-12 pr-4 py-3 rounded-xl border border-white/5 bg-white/5 focus:ring-2 focus:ring-primary-purple outline-none transition-all text-white"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" className="w-4 h-4 rounded border-white/10 bg-white/5 text-primary-purple focus:ring-primary-purple" />
-                  <span className="text-sm text-soft-gray/60">Stay logged in</span>
-                </label>
-                <a href="#" className="text-sm font-medium text-primary-purple hover:underline">Forgot access?</a>
-              </div>
-
-              <button 
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 premium-gradient text-white rounded-xl font-bold shadow-lg shadow-primary-purple/30 hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center gap-2 ripple"
-              >
-                {loading ? (
-                  <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                ) : (
-                  <>Enter Dashboard <ChevronRight size={20} /></>
-                )}
-              </button>
-            </form>
-          </div>
-        </motion.div>
-      </div>
-    );
+    return <AuthPage onLogin={handleLogin} />;
   }
 
   return (
@@ -492,7 +826,32 @@ export default function App() {
         </header>
 
         {/* Dashboard Content */}
-        <div className="p-6 space-y-8 max-w-7xl mx-auto">
+        <div className="p-6 space-y-8 max-w-7xl mx-auto relative">
+          {/* Toasts */}
+          <div className="toast-container">
+            <AnimatePresence>
+              {toasts.map(toast => (
+                <motion.div
+                  key={toast.id}
+                  initial={{ opacity: 0, x: 50, scale: 0.9 }}
+                  animate={{ opacity: 1, x: 0, scale: 1 }}
+                  exit={{ opacity: 0, x: 20, scale: 0.9 }}
+                  className="toast"
+                >
+                  <div className={cn(
+                    "p-2 rounded-lg",
+                    toast.type === 'success' ? "bg-emerald-500/20 text-emerald-500" :
+                    toast.type === 'error' ? "bg-rose-500/20 text-rose-500" : "bg-primary-purple/20 text-primary-purple"
+                  )}>
+                    {toast.type === 'success' ? <CheckCircle2 size={18} /> : 
+                     toast.type === 'error' ? <Zap size={18} /> : <Bell size={18} />}
+                  </div>
+                  <p className="text-sm font-bold text-white">{toast.message}</p>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
+
           {activeTab === 'Dashboard' && (
             <>
               <motion.div 
@@ -516,10 +875,10 @@ export default function App() {
 
               {/* Stats Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                <StatCard title="Room Number" value="101A" change="100" icon={Home} trend="up" />
-                <StatCard title="Payment Due" value="$1,200" change="5" icon={CreditCard} trend="down" />
-                <StatCard title="Unread Messages" value="2" change="12" icon={MessageSquare} trend="up" />
-                <StatCard title="System Status" value="Optimal" change="99" icon={Bell} trend="up" />
+                <StatCard title="Room Number" value="101A" change="100" icon={Home} trend="up" loading={loading} />
+                <StatCard title="Payment Due" value="$1,200" change="5" icon={CreditCard} trend="down" loading={loading} />
+                <StatCard title="Unread Messages" value="2" change="12" icon={MessageSquare} trend="up" loading={loading} />
+                <StatCard title="System Status" value="Optimal" change="99" icon={Bell} trend="up" loading={loading} />
               </div>
 
               {/* Quick Actions & Recent Activity */}
@@ -656,39 +1015,53 @@ export default function App() {
                 <div className="p-6 border-b border-white/5">
                   <h3 className="font-bold text-white">Payment History</h3>
                 </div>
-                <table className="w-full text-left">
-                  <thead className="bg-white/5">
-                    <tr>
-                      <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Invoice ID</th>
-                      <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Amount</th>
-                      <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Status</th>
-                      <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Date</th>
-                      <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {INVOICES.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-white/5 transition-colors">
-                        <td className="px-6 py-4 font-bold text-white">{inv.id}</td>
-                        <td className="px-6 py-4 text-sm font-medium text-soft-gray/80">${inv.amount}</td>
-                        <td className="px-6 py-4">
-                          <span className={cn(
-                            "px-3 py-1 rounded-full text-[10px] font-bold",
-                            inv.status === 'Paid' ? "bg-emerald-500/10 text-emerald-500" : "bg-rose-500/10 text-rose-500"
-                          )}>
-                            {inv.status}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4 text-sm text-soft-gray/40">{inv.date}</td>
-                        <td className="px-6 py-4 text-right">
-                          <button className="p-2 text-soft-gray/40 hover:text-primary-purple transition-colors">
-                            <Download size={18} />
-                          </button>
-                        </td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead className="bg-white/5">
+                      <tr>
+                        <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Invoice ID</th>
+                        <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Amount</th>
+                        <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Status</th>
+                        <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase">Date</th>
+                        <th className="px-6 py-4 text-xs font-bold text-soft-gray/40 uppercase text-right">Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {INVOICES.map((inv) => (
+                        <tr key={inv.id} className="hover:bg-white/5 transition-colors">
+                          <td className="px-6 py-4 font-bold text-white">{inv.id}</td>
+                          <td className="px-6 py-4 text-sm font-medium text-soft-gray/80">${inv.amount}</td>
+                          <td className="px-6 py-4">
+                            <span className={cn(
+                              "px-3 py-1 rounded-full text-[10px] font-bold",
+                              inv.status === 'Paid' ? "bg-emerald-500/10 text-emerald-500" : "bg-rose-500/10 text-rose-500"
+                            )}>
+                              {inv.status}
+                            </span>
+                          </td>
+                          <td className="px-6 py-4 text-sm text-soft-gray/40">{inv.date}</td>
+                          <td className="px-6 py-4 text-right">
+                            <button className="p-2 text-soft-gray/40 hover:text-primary-purple transition-colors">
+                              <Download size={18} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="p-6 border-t border-white/5 flex items-center justify-between">
+                  <p className="text-xs text-soft-gray/40 font-bold uppercase tracking-widest">Showing 5 of 24 invoices</p>
+                  <div className="flex items-center gap-2">
+                    <ArrowButton direction="left" onClick={() => addToast('Previous page', 'info')} />
+                    <div className="flex items-center gap-1 px-4">
+                      <span className="w-8 h-8 flex items-center justify-center rounded-lg bg-primary-purple text-white font-bold text-xs">1</span>
+                      <span className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/5 text-soft-gray/40 font-bold text-xs cursor-pointer">2</span>
+                      <span className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white/5 text-soft-gray/40 font-bold text-xs cursor-pointer">3</span>
+                    </div>
+                    <ArrowButton direction="right" onClick={() => addToast('Next page', 'info')} />
+                  </div>
+                </div>
               </div>
             </motion.div>
           )}
@@ -838,22 +1211,30 @@ export default function App() {
                 {/* Input Area */}
                 <div className="p-6 border-t border-white/5 bg-white/5">
                   <div className="flex items-center gap-4">
-                    <button className="p-2 text-soft-gray/40 hover:text-primary-purple transition-colors"><Settings size={20} /></button>
+                    <div className="flex items-center gap-2">
+                      <button className="p-2 text-soft-gray/40 hover:text-primary-purple transition-colors"><Paperclip size={20} /></button>
+                      <button className="p-2 text-soft-gray/40 hover:text-primary-purple transition-colors"><Smile size={20} /></button>
+                    </div>
                     <div className="flex-1 relative">
                       <input 
                         type="text" 
                         value={chatMessage}
                         onChange={(e) => setChatMessage(e.target.value)}
+                        onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
                         placeholder="Type your message..."
                         className="w-full pl-4 pr-12 py-3 rounded-xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-primary-purple text-white transition-all"
                       />
-                      <button className="absolute right-3 top-1/2 -translate-y-1/2 text-soft-gray/40 hover:text-primary-purple transition-colors">
-                        <TrendingUp size={20} />
+                      <button 
+                        onClick={handleSendMessage}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-soft-gray/40 hover:text-primary-purple transition-colors"
+                      >
+                        <ArrowRight size={20} />
                       </button>
                     </div>
                     <motion.button 
                       whileHover={{ scale: 1.05 }}
                       whileTap={{ scale: 0.95 }}
+                      onClick={handleSendMessage}
                       className="p-3 premium-gradient text-white rounded-xl shadow-lg shadow-primary-purple/30"
                     >
                       <ChevronRight size={24} />
@@ -1012,18 +1393,26 @@ export default function App() {
                   </motion.div>
 
                   <div className="glass-dark p-6 rounded-2xl neon-border">
-                    <h4 className="text-sm font-bold text-white mb-4 flex items-center gap-2">
-                      <TrendingUp size={16} className="text-primary-purple" /> Recent Activity
+                    <h4 className="text-sm font-bold text-white mb-6 flex items-center gap-2">
+                      <TrendingUp size={16} className="text-primary-purple" /> Activity Timeline
                     </h4>
-                    <div className="space-y-4">
+                    <div className="relative space-y-6 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-[1px] before:bg-white/5">
                       {[
-                        { action: 'Profile Updated', time: '2 hours ago' },
-                        { action: 'Payment Successful', time: '1 day ago' },
-                        { action: 'Complaint Resolved', time: '3 days ago' },
+                        { action: 'Profile Updated', time: '2 hours ago', icon: User, color: 'text-primary-purple' },
+                        { action: 'Payment Successful', time: '1 day ago', icon: CreditCard, color: 'text-emerald-500' },
+                        { action: 'Complaint Resolved', time: '3 days ago', icon: MessageSquare, color: 'text-secondary-blue' },
                       ].map((act, i) => (
-                        <div key={i} className="flex justify-between items-center text-xs">
-                          <span className="text-soft-gray/60">{act.action}</span>
-                          <span className="text-soft-gray/30">{act.time}</span>
+                        <div key={i} className="relative pl-8 group">
+                          <div className={cn(
+                            "absolute left-0 top-1 w-4 h-4 rounded-full border-2 border-dark-bg z-10 transition-all group-hover:scale-125",
+                            i === 0 ? "bg-primary-purple" : "bg-white/10"
+                          )} />
+                          <div className="flex flex-col">
+                            <span className="text-sm font-bold text-white group-hover:text-primary-purple transition-colors">{act.action}</span>
+                            <span className="text-[10px] text-soft-gray/30 uppercase font-bold mt-1 flex items-center gap-1">
+                              <Clock size={10} /> {act.time}
+                            </span>
+                          </div>
                         </div>
                       ))}
                     </div>
