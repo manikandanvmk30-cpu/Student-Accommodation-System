@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   LayoutDashboard, 
   Users, 
@@ -52,9 +52,17 @@ import {
   Video,
   Send,
   Mic,
-  Camera
+  Camera,
+  MapPin,
+  Check,
+  CheckCheck,
+  MoreHorizontal,
+  Search as SearchIcon,
+  Info
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { io, Socket } from 'socket.io-client';
+import EmojiPicker, { Theme as EmojiTheme } from 'emoji-picker-react';
 import { 
   BarChart, 
   Bar, 
@@ -79,7 +87,153 @@ function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const Skeleton = ({ className, ...props }: { className?: string; [key: string]: any }) => (
+  <div className={cn("skeleton", className)} {...props} />
+);
+
+const FloatingParticles = () => {
+  return (
+    <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+      {[...Array(20)].map((_, i) => (
+        <div
+          key={i}
+          className="particle"
+          style={{
+            width: `${Math.random() * 4 + 2}px`,
+            height: `${Math.random() * 4 + 2}px`,
+            left: `${Math.random() * 100}%`,
+            top: `${Math.random() * 100}%`,
+            animationDelay: `${Math.random() * 10}s`,
+            animationDuration: `${Math.random() * 10 + 15}s`,
+          }}
+        />
+      ))}
+    </div>
+  );
+};
+
+const NotificationPanel = ({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) => {
+  if (!isOpen) return null;
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-[60] flex justify-end">
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+        />
+        <motion.div
+          initial={{ x: '100%' }}
+          animate={{ x: 0 }}
+          exit={{ x: '100%' }}
+          transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+          className="relative w-full max-w-md h-full glass-dark border-l border-white/5 shadow-2xl flex flex-col"
+        >
+          <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
+            <h3 className="text-xl font-bold text-white flex items-center gap-2">
+              <Bell size={20} className="text-maroon-light" /> Notifications
+            </h3>
+            <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-xl text-soft-gray/40 transition-all">
+              <X size={20} />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-4">
+            {NOTIFICATIONS.map((note, i) => (
+              <motion.div
+                key={note.id}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: i * 0.1 }}
+                className={cn(
+                  "p-4 rounded-2xl border border-white/5 transition-all hover:bg-white/5 group relative overflow-hidden",
+                  note.unread ? "bg-maroon-light/5 border-maroon-light/20" : "bg-white/5"
+                )}
+              >
+                <div className="flex gap-4">
+                  <div className={cn(
+                    "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+                    note.type === 'Payment' ? "bg-emerald-500/10 text-emerald-500" : "bg-maroon-light/10 text-maroon-light"
+                  )}>
+                    {note.type === 'Payment' ? <CreditCard size={20} /> : <Bell size={20} />}
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex justify-between items-start mb-1">
+                      <h4 className="text-sm font-bold text-white">{note.title}</h4>
+                      <span className="text-[10px] font-bold text-soft-gray/30 uppercase">{note.date}</span>
+                    </div>
+                    <p className="text-xs text-soft-gray/40 leading-relaxed">{note.message}</p>
+                  </div>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+          <div className="p-6 border-t border-white/5 bg-white/5">
+            <button className="w-full py-3 bg-maroon-light text-white rounded-xl font-bold shadow-lg shadow-maroon-light/20 hover:scale-[1.02] transition-all">
+              Mark all as read
+            </button>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+};
+
 // --- Mock Data ---
+const PROPERTIES = [
+  { id: 'R101', number: '101A', type: 'Single Premium', floor: '1st Floor', status: 'Available', price: 1500 },
+  { id: 'R102', number: '102B', type: 'Double Sharing', floor: '1st Floor', status: 'Occupied', price: 1200 },
+  { id: 'R201', number: '201A', type: 'Single Premium', floor: '2nd Floor', status: 'Available', price: 1500 },
+  { id: 'R202', number: '202C', type: 'Triple Sharing', floor: '2nd Floor', status: 'Maintenance', price: 900 },
+  { id: 'R301', number: '301A', type: 'Single Premium', floor: '3rd Floor', status: 'Available', price: 1600 },
+];
+
+const INITIAL_TASKS = [
+  { id: 1, text: 'Pay electricity bill', completed: false },
+  { id: 2, text: 'Submit room transfer request', completed: true },
+  { id: 3, text: 'Collect laundry', completed: false },
+];
+
+const AppTooltip = ({ children, content }: { children: React.ReactNode; content: string }) => (
+  <div className="group relative flex items-center">
+    {children}
+    <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-black/90 text-white text-[10px] font-bold rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap z-50 border border-white/10">
+      {content}
+    </div>
+  </div>
+);
+
+const DashboardCard = ({ icon: Icon, label, value, trend, color }: { icon: any; label: string; value: string; trend: string; color: string }) => (
+  <motion.div 
+    whileHover={{ y: -5 }}
+    className="glass-dark p-6 rounded-[32px] border border-white/5 hover:border-maroon-light/30 transition-all group"
+  >
+    <div className="flex justify-between items-start mb-4">
+      <div className={cn("p-3 rounded-2xl bg-white/5", color)}>
+        <Icon size={24} />
+      </div>
+      <span className={cn("text-xs font-bold", trend.startsWith('+') ? "text-emerald-500" : "text-rose-500")}>
+        {trend}
+      </span>
+    </div>
+    <p className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest mb-1">{label}</p>
+    <h3 className="text-2xl font-bold text-white group-hover:text-maroon-light transition-colors">{value}</h3>
+  </motion.div>
+);
+
+const EmptyState = ({ icon: Icon, title, message }: any) => (
+  <div className="flex flex-col items-center justify-center p-12 text-center space-y-4 glass-dark rounded-[32px] border border-dashed border-white/10">
+    <div className="p-4 rounded-full bg-white/5 text-soft-gray/20">
+      <Icon size={48} />
+    </div>
+    <div>
+      <h4 className="text-lg font-bold text-white">{title}</h4>
+      <p className="text-sm text-soft-gray/40 max-w-xs mx-auto">{message}</p>
+    </div>
+  </div>
+);
+
 const REVENUE_DATA = [
   { name: 'Jan', revenue: 4000 },
   { name: 'Feb', revenue: 3000 },
@@ -99,6 +253,13 @@ const OCCUPANCY_DATA = [
 const COLORS = ['#A63A50', '#7C3AED', '#111827'];
 const EXCHANGE_RATE = 83.45; // 1 USD = 83.45 INR
 
+const NOTIFICATIONS = [
+  { id: 1, title: 'Rent Payment Successful', message: 'Your rent for March 2024 has been processed successfully.', date: '2h ago', type: 'Payment', unread: true },
+  { id: 2, title: 'Maintenance Request Update', message: 'The plumber has been assigned to your ticket #TK-4201.', date: '5h ago', type: 'Support', unread: true },
+  { id: 3, title: 'New Message from Sarah', message: 'Hey, are we still meeting for the study session tonight?', date: '1d ago', type: 'Chat', unread: false },
+  { id: 4, title: 'Electricity Bill Generated', message: 'Your utility bill for February is now available for review.', date: '2d ago', type: 'Payment', unread: false },
+];
+
 const STUDENTS = [
   { 
     id: 'S001', 
@@ -115,19 +276,81 @@ const STUDENTS = [
     interests: ['Coding', 'Gaming', 'Music', 'Chess'],
     completion: 85
   },
+  { 
+    id: 'S002', 
+    name: 'Sarah Miller', 
+    room: '101B', 
+    status: 'Paid', 
+    date: '2024-03-02', 
+    email: 'sarah@example.com', 
+    phone: '+1 234 567 891', 
+    course: 'Business Admin',
+    year: '2nd Year',
+    guardian: 'Robert Miller', 
+    emergency: '+1 987 654 322',
+    interests: ['Travel', 'Music', 'Reading'],
+    completion: 90
+  },
+  { 
+    id: 'S003', 
+    name: 'Michael Chen', 
+    room: '202C', 
+    status: 'Pending', 
+    date: '2024-03-05', 
+    email: 'michael@example.com', 
+    phone: '+1 234 567 892', 
+    course: 'Data Science',
+    year: '1st Year',
+    guardian: 'Li Chen', 
+    emergency: '+1 987 654 323',
+    interests: ['AI', 'Robotics', 'Basketball'],
+    completion: 70
+  },
+  { 
+    id: 'S004', 
+    name: 'Emma Wilson', 
+    room: '301A', 
+    status: 'Paid', 
+    date: '2024-03-04', 
+    email: 'emma@example.com', 
+    phone: '+1 234 567 893', 
+    course: 'Psychology',
+    year: '4th Year',
+    guardian: 'David Wilson', 
+    emergency: '+1 987 654 324',
+    interests: ['Yoga', 'Art', 'Cooking'],
+    completion: 95
+  },
+  { 
+    id: 'S005', 
+    name: 'James Brown', 
+    room: '404B', 
+    status: 'Overdue', 
+    date: '2024-02-28', 
+    email: 'james@example.com', 
+    phone: '+1 234 567 894', 
+    course: 'Economics',
+    year: '2nd Year',
+    guardian: 'Mary Brown', 
+    emergency: '+1 987 654 325',
+    interests: ['Finance', 'Stocks', 'Golf'],
+    completion: 60
+  }
 ];
 
 const CONVERSATIONS = [
-  { id: 1, name: 'Sarah Miller', lastMessage: 'Hey, did you check the room?', time: '10:30 AM', unread: 2, online: true, avatar: 'https://picsum.photos/seed/sarah/40/40' },
-  { id: 2, name: 'Michael Chen', lastMessage: 'The wifi is finally fixed!', time: 'Yesterday', unread: 0, online: false, avatar: 'https://picsum.photos/seed/michael/40/40' },
-  { id: 3, name: 'Emma Wilson', lastMessage: 'Are we meeting for dinner?', time: 'Monday', unread: 0, online: true, avatar: 'https://picsum.photos/seed/emma/40/40' },
+  { id: 'S001', name: 'Alex Johnson', lastMessage: 'Hey, did you check the room?', time: '10:30 AM', unread: 2, online: true, avatar: 'https://picsum.photos/seed/alex/40/40' },
+  { id: 'S002', name: 'Sarah Miller', lastMessage: 'The wifi is finally fixed!', time: 'Yesterday', unread: 0, online: false, avatar: 'https://picsum.photos/seed/sarah/40/40' },
+  { id: 'S003', name: 'Michael Chen', lastMessage: 'Are we meeting for dinner?', time: 'Monday', unread: 0, online: true, avatar: 'https://picsum.photos/seed/michael/40/40' },
+  { id: 'S004', name: 'Emma Wilson', lastMessage: 'I sent the documents.', time: '2h ago', unread: 1, online: true, avatar: 'https://picsum.photos/seed/emma/40/40' },
+  { id: 'admin', name: 'Hostel Warden', lastMessage: 'Please check the notice.', time: '5h ago', unread: 0, online: true, avatar: 'https://picsum.photos/seed/admin/40/40' },
 ];
 
 const MESSAGES = [
-  { id: 1, sender: 'Sarah Miller', text: 'Hey Alex! How is the new room?', time: '10:25 AM', isMe: false },
-  { id: 2, sender: 'Me', text: 'It is great! Much more spacious than the last one.', time: '10:26 AM', isMe: true },
-  { id: 3, sender: 'Sarah Miller', text: 'Awesome. Did you check the balcony view?', time: '10:28 AM', isMe: false },
-  { id: 4, sender: 'Me', text: 'Not yet, just finished unpacking. Will check now!', time: '10:30 AM', isMe: true },
+  { id: '1', senderId: 'S002', text: 'Hey Alex! How is the new room?', time: '10:25 AM', isMe: false, status: 'read' },
+  { id: '2', senderId: 'me', text: 'It is great! Much more spacious than the last one.', time: '10:26 AM', isMe: true, status: 'read' },
+  { id: '3', senderId: 'S002', text: 'Awesome. Did you check the balcony view?', time: '10:28 AM', isMe: false, status: 'read' },
+  { id: '4', senderId: 'me', text: 'Not yet, just finished unpacking. Will check now!', time: '10:30 AM', isMe: true, status: 'delivered' },
 ];
 
 const ROOM_DETAILS = {
@@ -148,29 +371,29 @@ const INVOICES = [
 ];
 
 const COMPLAINTS = [
-  { id: 'TKT-101', category: 'Plumbing', description: 'Leaking tap in bathroom', status: 'Resolved', staff: 'John Doe', date: '2024-02-15' },
-  { id: 'TKT-102', category: 'Electrical', description: 'Fan not working', status: 'In Progress', staff: 'Jane Smith', date: '2024-03-01' },
-  { id: 'TKT-103', category: 'Internet', description: 'Wifi signal weak', status: 'Open', staff: 'Unassigned', date: '2024-03-04' },
-];
-
-const NOTIFICATIONS = [
-  { id: 1, type: 'Payment', title: 'Fee Reminder', message: 'Your monthly fee for March is due.', date: '2 hours ago', unread: true },
-  { id: 2, type: 'Complaint', title: 'Ticket Updated', message: 'Your complaint TKT-102 is now In Progress.', date: '5 hours ago', unread: true },
-  { id: 3, type: 'General', title: 'Hostel Meeting', message: 'General meeting tomorrow at 6 PM.', date: '1 day ago', unread: false },
+  { id: 'TKT-101', category: 'Plumbing', description: 'Leaking tap in bathroom', status: 'Resolved', staff: 'John Doe', date: '2024-02-15', priority: 'Low' },
+  { id: 'TKT-102', category: 'Electrical', description: 'Fan not working', status: 'In Progress', staff: 'Jane Smith', date: '2024-03-01', priority: 'High' },
+  { id: 'TKT-103', category: 'Internet', description: 'Wifi signal weak', status: 'Open', staff: 'Unassigned', date: '2024-03-04', priority: 'Medium' },
 ];
 
 const RevenueAnalysis = () => {
   const [filter, setFilter] = useState('Last Month');
   const [data, setData] = useState(REVENUE_DATA);
+  const [loading, setLoading] = useState(true);
 
   const filters = ['Today', 'Last Week', 'Last Month', 'Last Year'];
 
   useEffect(() => {
-    const newData = REVENUE_DATA.map(item => ({
-      ...item,
-      revenue: Math.floor(item.revenue * (0.8 + Math.random() * 0.4))
-    }));
-    setData(newData);
+    setLoading(true);
+    const timer = setTimeout(() => {
+      const newData = REVENUE_DATA.map(item => ({
+        ...item,
+        revenue: Math.floor(item.revenue * (0.8 + Math.random() * 0.4))
+      }));
+      setData(newData);
+      setLoading(false);
+    }, 1500);
+    return () => clearTimeout(timer);
   }, [filter]);
 
   return (
@@ -198,43 +421,53 @@ const RevenueAnalysis = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
         <div className="lg:col-span-3 h-[300px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={data}>
-              <defs>
-                <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#A63A50" stopOpacity={0.3}/>
-                  <stop offset="95%" stopColor="#A63A50" stopOpacity={0}/>
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ffffff05" />
-              <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#E5E7EB40', fontSize: 10 }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fill: '#E5E7EB40', fontSize: 10 }} />
-              <Tooltip 
-                contentStyle={{ backgroundColor: '#111827', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px' }}
-                itemStyle={{ fontSize: '12px', fontWeight: 'bold' }}
-              />
-              <Area type="monotone" dataKey="revenue" stroke="#A63A50" strokeWidth={3} fillOpacity={1} fill="url(#colorRev)" />
-            </AreaChart>
-          </ResponsiveContainer>
+          {loading ? (
+            <Skeleton className="w-full h-full rounded-2xl" />
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={data}>
+                <defs>
+                  <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#A63A50" stopOpacity={0.3}/>
+                    <stop offset="95%" stopColor="#A63A50" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ffffff05" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#E5E7EB40', fontSize: 10 }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fill: '#E5E7EB40', fontSize: 10 }} />
+                <Tooltip contentStyle={{ backgroundColor: '#111827', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '12px' }} itemStyle={{ fontSize: '12px', fontWeight: 'bold' }} />
+                <Area type="monotone" dataKey="revenue" stroke="#A63A50" strokeWidth={3} fillOpacity={1} fill="url(#colorRev)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          )}
         </div>
         
         <div className="space-y-6">
-          <div className="p-6 rounded-2xl bg-white/5 border border-white/5">
-            <p className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Total Revenue</p>
-            <h4 className="text-3xl font-black text-white">$42,850</h4>
-            <div className="flex items-center gap-2 mt-2 text-emerald-500">
-              <TrendingUp size={16} />
-              <span className="text-xs font-bold">+12.5% from last period</span>
-            </div>
-          </div>
-          <div className="p-6 rounded-2xl bg-white/5 border border-white/5">
-            <p className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Average per Room</p>
-            <h4 className="text-3xl font-black text-white">$1,150</h4>
-            <div className="flex items-center gap-2 mt-2 text-primary-purple">
-              <TrendingDown size={16} />
-              <span className="text-xs font-bold">-2.1% from last period</span>
-            </div>
-          </div>
+          {loading ? (
+            <>
+              <Skeleton className="h-24 rounded-2xl" />
+              <Skeleton className="h-24 rounded-2xl" />
+            </>
+          ) : (
+            <>
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/5">
+                <p className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Total Revenue</p>
+                <h4 className="text-3xl font-black text-white">$42,850</h4>
+                <div className="flex items-center gap-2 mt-2 text-emerald-500">
+                  <TrendingUp size={16} />
+                  <span className="text-xs font-bold">+12.5% from last period</span>
+                </div>
+              </div>
+              <div className="p-6 rounded-2xl bg-white/5 border border-white/5">
+                <p className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Average per Room</p>
+                <h4 className="text-3xl font-black text-white">$1,150</h4>
+                <div className="flex items-center gap-2 mt-2 text-primary-purple">
+                  <TrendingDown size={16} />
+                  <span className="text-xs font-bold">-2.1% from last period</span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -242,6 +475,7 @@ const RevenueAnalysis = () => {
 };
 
 const RecentActivity = () => {
+  const [loading, setLoading] = useState(true);
   const activities = [
     { icon: CreditCard, title: 'Payment Completed', user: 'Sarah Miller', time: '2 mins ago', status: 'Success', color: 'text-emerald-500' },
     { icon: MessageSquare, title: 'Complaint Raised', user: 'John Doe', time: '1 hour ago', status: 'Open', color: 'text-maroon-light' },
@@ -249,32 +483,682 @@ const RecentActivity = () => {
     { icon: Bell, title: 'System Update', user: 'Admin', time: '5 hours ago', status: 'Info', color: 'text-blue-500' },
   ];
 
+  useEffect(() => {
+    const timer = setTimeout(() => setLoading(false), 2000);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
-    <div className="glass-dark p-8 rounded-[32px] neon-border">
+    <div className="glass-dark p-8 rounded-[32px] neon-border h-full">
       <h3 className="text-xl font-bold text-white mb-6">Recent Activity</h3>
       <div className="space-y-4">
-        {activities.map((act, i) => (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: i * 0.1 }}
-            className="flex items-center justify-between p-4 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all group"
-          >
-            <div className="flex items-center gap-4">
-              <div className={cn("p-3 rounded-xl bg-white/5", act.color)}>
-                <act.icon size={20} />
+        {loading ? (
+          [...Array(4)].map((_, i) => <Skeleton key={i} className="h-20 rounded-2xl" />)
+        ) : (
+          activities.map((act, i) => (
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: i * 0.1 }}
+              className="flex items-center justify-between p-4 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all group"
+            >
+              <div className="flex items-center gap-4">
+                <div className={cn("p-3 rounded-xl bg-white/5", act.color)}>
+                  <act.icon size={20} />
+                </div>
+                <div>
+                  <p className="font-bold text-white text-sm">{act.title}</p>
+                  <p className="text-xs text-soft-gray/40">{act.user} • {act.time}</p>
+                </div>
               </div>
-              <div>
-                <p className="font-bold text-white text-sm">{act.title}</p>
-                <p className="text-xs text-soft-gray/40">{act.user} • {act.time}</p>
+              <span className={cn("px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest", act.color, "bg-white/5")}>
+                {act.status}
+              </span>
+            </motion.div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+const AvailableProperties = () => (
+  <div className="glass-dark p-8 rounded-[32px] neon-border">
+    <div className="flex items-center justify-between mb-8">
+      <div>
+        <h3 className="text-xl font-bold text-white">Available Properties</h3>
+        <p className="text-sm text-soft-gray/40">Browse and manage room inventory</p>
+      </div>
+      <ArrowButton label="Add Room" variant="outline" />
+    </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {PROPERTIES.map((prop) => (
+        <motion.div
+          key={prop.id}
+          whileHover={{ y: -5 }}
+          className="p-6 rounded-2xl bg-white/5 border border-white/5 hover:border-maroon-light/30 transition-all group"
+        >
+          <div className="flex justify-between items-start mb-4">
+            <div className="p-3 rounded-xl bg-maroon-light/10 text-maroon-light">
+              <Home size={24} />
+            </div>
+            <span className={cn(
+              "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
+              prop.status === 'Available' ? "bg-emerald-500/10 text-emerald-500" : 
+              prop.status === 'Occupied' ? "bg-blue-500/10 text-blue-500" : "bg-amber-500/10 text-amber-500"
+            )}>
+              {prop.status}
+            </span>
+          </div>
+          <h4 className="text-lg font-bold text-white mb-1">Room {prop.number}</h4>
+          <p className="text-xs text-soft-gray/40 mb-4">{prop.type} • {prop.floor}</p>
+          <div className="flex items-center justify-between pt-4 border-t border-white/5">
+            <span className="text-lg font-black text-white">${prop.price}<span className="text-[10px] text-soft-gray/40 font-bold">/mo</span></span>
+            <button className="text-xs font-bold text-maroon-light hover:text-white transition-colors flex items-center gap-1 group">
+              View Details <ChevronRight size={14} className="group-hover:translate-x-1 transition-transform" />
+            </button>
+          </div>
+        </motion.div>
+      ))}
+    </div>
+  </div>
+);
+
+const StudentManagement = () => {
+  const [search, setSearch] = useState('');
+  const filteredStudents = STUDENTS.filter(s => 
+    s.name.toLowerCase().includes(search.toLowerCase()) ||
+    s.room.toLowerCase().includes(search.toLowerCase()) ||
+    s.status.toLowerCase().includes(search.toLowerCase()) ||
+    s.course.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <div className="glass-dark p-8 rounded-[32px] neon-border">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
+        <div>
+          <h3 className="text-xl font-bold text-white">Student Management</h3>
+          <p className="text-sm text-soft-gray/40">Manage resident profiles and status</p>
+        </div>
+        <div className="relative max-w-md w-full">
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-soft-gray/40" size={18} />
+          <input 
+            type="text" 
+            placeholder="Search by name, room, status or course..." 
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-12 pr-4 py-3 rounded-xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" 
+          />
+        </div>
+      </div>
+      
+      <div className="overflow-x-auto custom-scrollbar">
+        <table className="w-full text-left">
+          <thead>
+            <tr className="border-b border-white/5">
+              <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">Student</th>
+              <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">Room</th>
+              <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">Status</th>
+              <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">Course</th>
+              <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredStudents.map((student) => (
+              <tr key={student.id} className="border-b border-white/5 hover:bg-white/5 transition-all group">
+                <td className="px-6 py-4">
+                  <div className="flex items-center gap-3">
+                    <img src={`https://picsum.photos/seed/${student.id}/40/40`} className="w-10 h-10 rounded-xl border border-white/10" alt="" referrerPolicy="no-referrer" />
+                    <div>
+                      <p className="font-bold text-white">{student.name}</p>
+                      <p className="text-[10px] text-soft-gray/40 uppercase font-bold">{student.id}</p>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-6 py-4 font-bold text-white">{student.room}</td>
+                <td className="px-6 py-4">
+                  <span className={cn(
+                    "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
+                    student.status === 'Paid' ? "bg-emerald-500/10 text-emerald-500" : 
+                    student.status === 'Overdue' ? "bg-rose-500/10 text-rose-500" : "bg-amber-500/10 text-amber-500"
+                  )}>
+                    {student.status}
+                  </span>
+                </td>
+                <td className="px-6 py-4 text-sm text-soft-gray/60">{student.course}</td>
+                <td className="px-6 py-4 text-right">
+                  <button className="px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-xs font-bold text-white hover:bg-maroon-light hover:border-maroon-light transition-all">
+                    View Details
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+const MessagingTab = ({ userRole }: { userRole: string }) => {
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [messages, setMessages] = useState<any[]>(MESSAGES);
+  const [conversations, setConversations] = useState(CONVERSATIONS);
+  const [activeChat, setActiveChat] = useState(CONVERSATIONS[0]);
+  const [messageInput, setMessageInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const [typingUsers, setTypingUsers] = useState<Set<string>>(new Set());
+  const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const currentUser = {
+    id: userRole === 'Admin' ? 'admin' : 'S001',
+    name: userRole === 'Admin' ? 'Hostel Warden' : 'Alex Johnson',
+    avatar: userRole === 'Admin' ? 'https://picsum.photos/seed/admin/40/40' : 'https://picsum.photos/seed/alex/40/40'
+  };
+
+  useEffect(() => {
+    const newSocket = io(window.location.origin);
+    setSocket(newSocket);
+
+    newSocket.emit('join', currentUser);
+
+    newSocket.on('message', (msg) => {
+      setMessages(prev => [...prev, msg]);
+      // Update last message in conversations
+      setConversations(prev => prev.map(conv => 
+        conv.id === msg.senderId || conv.id === msg.receiverId 
+          ? { ...conv, lastMessage: msg.text, time: 'Just now' } 
+          : conv
+      ));
+    });
+
+    newSocket.on('userStatus', ({ userId, status }) => {
+      setOnlineUsers(prev => {
+        const next = new Set(prev);
+        if (status === 'online') next.add(userId);
+        else next.delete(userId);
+        return next;
+      });
+    });
+
+    newSocket.on('onlineUsers', (users) => {
+      setOnlineUsers(new Set(users));
+    });
+
+    newSocket.on('userTyping', ({ userId, typing }) => {
+      setTypingUsers(prev => {
+        const next = new Set(prev);
+        if (typing) next.add(userId);
+        else next.delete(userId);
+        return next;
+      });
+    });
+
+    newSocket.on('messageStatus', ({ id, status }) => {
+      setMessages(prev => prev.map(m => m.id === id ? { ...m, status } : m));
+    });
+
+    return () => {
+      newSocket.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  const handleSend = (text?: string, type: 'text' | 'image' | 'location' | 'voice' = 'text') => {
+    const content = text || messageInput;
+    if (!content.trim() && type === 'text') return;
+
+    const msg = {
+      senderId: currentUser.id,
+      receiverId: activeChat.id,
+      text: content,
+      type,
+      isMe: true,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    };
+
+    socket?.emit('sendMessage', msg);
+    setMessageInput('');
+    setShowEmojiPicker(false);
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploading(true);
+    const formData = new FormData();
+    formData.append('file', file);
+
+    try {
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+      handleSend(data.url, 'image');
+    } catch (err) {
+      console.error('Upload failed', err);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleLocationShare = () => {
+    handleSend('Shared a location', 'location');
+  };
+
+  const handleVoiceRecord = () => {
+    handleSend('Voice message (0:05)', 'voice');
+  };
+
+  const handleTyping = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setMessageInput(e.target.value);
+    if (!isTyping) {
+      setIsTyping(true);
+      socket?.emit('typing', { userId: currentUser.id, typing: true });
+      setTimeout(() => {
+        setIsTyping(false);
+        socket?.emit('typing', { userId: currentUser.id, typing: false });
+      }, 2000);
+    }
+  };
+
+  const filteredConversations = conversations.filter(c => 
+    c.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="h-[calc(100vh-200px)] flex glass-dark rounded-[32px] overflow-hidden neon-border">
+      {/* Chat Sidebar */}
+      <div className="w-80 border-r border-white/5 flex flex-col bg-dark-bg/20">
+        <div className="p-6 border-b border-white/5">
+          <div className="flex items-center justify-between mb-6">
+            <h3 className="text-xl font-bold text-white">Messages</h3>
+            <div className="flex gap-2">
+              <button className="p-2 hover:bg-white/5 rounded-lg text-soft-gray/40"><Plus size={18} /></button>
+              <button className="p-2 hover:bg-white/5 rounded-lg text-soft-gray/40"><MoreVertical size={18} /></button>
+            </div>
+          </div>
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-soft-gray/40" size={16} />
+            <input 
+              type="text" 
+              placeholder="Search chats..." 
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light text-sm text-white transition-all" 
+            />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar">
+          {filteredConversations.map((chat) => (
+            <div 
+              key={chat.id} 
+              onClick={() => setActiveChat(chat)}
+              className={cn(
+                "flex items-center gap-4 p-3 rounded-2xl transition-all cursor-pointer group relative",
+                activeChat.id === chat.id ? "bg-maroon-light/20 border border-maroon-light/20" : "hover:bg-white/5 border border-transparent"
+              )}
+            >
+              <div className="relative">
+                <img src={chat.avatar} className="w-12 h-12 rounded-xl border border-white/10 object-cover" referrerPolicy="no-referrer" alt="avatar" />
+                {onlineUsers.has(chat.id) && (
+                  <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-dark-bg shadow-lg" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex justify-between items-center mb-1">
+                  <p className="font-bold text-white text-sm truncate">{chat.name}</p>
+                  <span className="text-[10px] text-soft-gray/40 font-bold">{chat.time}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-soft-gray/40 truncate flex-1 pr-2">
+                    {typingUsers.has(chat.id) ? (
+                      <span className="text-emerald-500 font-bold animate-pulse">typing...</span>
+                    ) : chat.lastMessage}
+                  </p>
+                  {chat.unread > 0 && (
+                    <div className="w-5 h-5 bg-maroon-light rounded-full flex items-center justify-center shadow-lg shadow-maroon-light/20">
+                      <span className="text-[10px] font-bold text-white">{chat.unread}</span>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-            <span className={cn("px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest", act.color, "bg-white/5")}>
-              {act.status}
-            </span>
-          </motion.div>
-        ))}
+          ))}
+        </div>
+      </div>
+
+      {/* Chat Main Area */}
+      <div className="flex-1 flex flex-col bg-white/[0.01] relative">
+        {/* Chat Header */}
+        <div className="p-6 border-b border-white/5 flex items-center justify-between bg-dark-bg/40 backdrop-blur-xl z-10">
+          <div className="flex items-center gap-4">
+            <div className="relative">
+              <img src={activeChat.avatar} className="w-12 h-12 rounded-xl border border-white/10 object-cover" referrerPolicy="no-referrer" alt="avatar" />
+              {onlineUsers.has(activeChat.id) && (
+                <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-emerald-500 rounded-full border-2 border-dark-bg" />
+              )}
+            </div>
+            <div>
+              <p className="font-bold text-white text-lg">{activeChat.name}</p>
+              <div className="flex items-center gap-2">
+                {typingUsers.has(activeChat.id) ? (
+                  <p className="text-xs text-emerald-500 font-bold animate-pulse">typing...</p>
+                ) : (
+                  <p className={cn("text-xs font-bold", onlineUsers.has(activeChat.id) ? "text-emerald-500" : "text-soft-gray/40")}>
+                    {onlineUsers.has(activeChat.id) ? 'Online' : 'Offline'}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <AppTooltip content="Voice Call">
+              <button className="p-2.5 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-all hover:text-white"><Phone size={20} /></button>
+            </AppTooltip>
+            <AppTooltip content="Video Call">
+              <button className="p-2.5 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-all hover:text-white"><Video size={20} /></button>
+            </AppTooltip>
+            <div className="w-[1px] h-6 bg-white/5 mx-1" />
+            <AppTooltip content="Search Messages">
+              <button className="p-2.5 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-all hover:text-white"><Search size={20} /></button>
+            </AppTooltip>
+            <button className="p-2.5 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-all hover:text-white"><MoreVertical size={20} /></button>
+          </div>
+        </div>
+
+        {/* Messages List */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto p-8 space-y-6 custom-scrollbar bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] bg-fixed opacity-90">
+          <div className="flex justify-center sticky top-0 z-10">
+            <span className="px-4 py-1.5 rounded-full bg-dark-bg/80 backdrop-blur-md border border-white/5 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest shadow-xl">Today</span>
+          </div>
+          
+          {messages.filter(m => m.senderId === activeChat.id || m.receiverId === activeChat.id).map((msg, i) => (
+            <motion.div 
+              key={msg.id || i}
+              initial={{ opacity: 0, y: 10, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              className={cn(
+                "flex items-end gap-3 max-w-[75%]",
+                msg.isMe ? "ml-auto flex-row-reverse" : ""
+              )}
+            >
+              {!msg.isMe && (
+                <img src={activeChat.avatar} className="w-8 h-8 rounded-lg border border-white/10" referrerPolicy="no-referrer" alt="avatar" />
+              )}
+              <div className="flex flex-col gap-1">
+                <div className={cn(
+                  "p-4 rounded-2xl shadow-xl relative group",
+                  msg.isMe ? "premium-gradient text-white rounded-br-none" : "bg-white/5 border border-white/5 text-white rounded-bl-none"
+                )}>
+                  {msg.type === 'image' ? (
+                    <div className="space-y-2">
+                      <img src={msg.text} className="max-w-xs rounded-lg border border-white/10" alt="shared" />
+                    </div>
+                  ) : msg.type === 'location' ? (
+                    <div className="flex items-center gap-3 p-2 bg-black/20 rounded-xl border border-white/5">
+                      <div className="p-2 bg-emerald-500/20 text-emerald-500 rounded-lg">
+                        <MapPin size={20} />
+                      </div>
+                      <div className="text-xs">
+                        <p className="font-bold">Shared Location</p>
+                        <p className="text-[10px] opacity-60">Click to view map</p>
+                      </div>
+                    </div>
+                  ) : msg.type === 'voice' ? (
+                    <div className="flex items-center gap-3 min-w-[200px]">
+                      <button className="p-2 bg-white/10 rounded-full"><Zap size={16} fill="white" /></button>
+                      <div className="flex-1 h-1 bg-white/20 rounded-full overflow-hidden">
+                        <div className="w-1/2 h-full bg-white rounded-full" />
+                      </div>
+                      <span className="text-[10px] font-bold">0:05</span>
+                    </div>
+                  ) : (
+                    <p className="text-sm leading-relaxed">{msg.text}</p>
+                  )}
+                  
+                  <div className={cn(
+                    "flex items-center gap-1 mt-1 justify-end",
+                    msg.isMe ? "text-white/60" : "text-soft-gray/40"
+                  )}>
+                    <span className="text-[9px] font-bold uppercase">{msg.time}</span>
+                    {msg.isMe && (
+                      <span>
+                        {msg.status === 'read' ? <CheckCheck size={12} className="text-emerald-400" /> : 
+                         msg.status === 'delivered' ? <CheckCheck size={12} /> : <Check size={12} />}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+
+        {/* Chat Input */}
+        <div className="p-6 border-t border-white/5 bg-dark-bg/40 backdrop-blur-xl relative">
+          {showEmojiPicker && (
+            <div className="absolute bottom-full left-6 mb-4 z-50">
+              <EmojiPicker 
+                theme={EmojiTheme.DARK} 
+                onEmojiClick={(emojiData) => setMessageInput(prev => prev + emojiData.emoji)}
+              />
+            </div>
+          )}
+          
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1">
+              <AppTooltip content="Emojis">
+                <button 
+                  onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                  className={cn("p-2.5 rounded-xl transition-all", showEmojiPicker ? "bg-maroon-light text-white" : "hover:bg-white/5 text-soft-gray/40")}
+                >
+                  <Smile size={22} />
+                </button>
+              </AppTooltip>
+              <AppTooltip content="Attach File">
+                <label className="p-2.5 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-all cursor-pointer hover:text-white">
+                  <Paperclip size={22} />
+                  <input type="file" className="hidden" onChange={handleFileUpload} />
+                </label>
+              </AppTooltip>
+              <AppTooltip content="Share Location">
+                <button onClick={handleLocationShare} className="p-2.5 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-all hover:text-white">
+                  <MapPin size={22} />
+                </button>
+              </AppTooltip>
+            </div>
+
+            <div className="flex-1 relative">
+              <input 
+                type="text" 
+                placeholder={uploading ? "Uploading file..." : "Type your message..."}
+                value={messageInput}
+                onChange={handleTyping}
+                onKeyPress={(e) => e.key === 'Enter' && handleSend()}
+                disabled={uploading}
+                className="w-full pl-6 pr-14 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all placeholder:text-soft-gray/20" 
+              />
+              <button 
+                onClick={() => handleSend()}
+                disabled={!messageInput.trim() || uploading}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-2.5 bg-maroon-light text-white rounded-xl shadow-lg shadow-maroon-light/20 hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:hover:scale-100"
+              >
+                <Send size={20} />
+              </button>
+            </div>
+
+            <AppTooltip content="Voice Message">
+              <button onClick={handleVoiceRecord} className="p-3 bg-white/5 hover:bg-white/10 rounded-2xl text-soft-gray/40 transition-all hover:text-white">
+                <Mic size={22} />
+              </button>
+            </AppTooltip>
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
+const ResidentDashboard = ({ currentUser }: any) => (
+  <div className="space-y-8">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      <div className="lg:col-span-2 space-y-8">
+        <div className="glass-dark p-8 rounded-[32px] neon-border">
+          <div className="flex items-center justify-between mb-8">
+            <h3 className="text-xl font-bold text-white">Room Details</h3>
+            <span className="px-4 py-1 bg-emerald-500/10 text-emerald-500 rounded-full text-[10px] font-bold border border-emerald-500/20 uppercase tracking-widest">Active Lease</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+            <div>
+              <p className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Room Number</p>
+              <p className="text-2xl font-black text-white">101A</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Room Type</p>
+              <p className="text-sm font-bold text-white">Premium Single</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Floor</p>
+              <p className="text-sm font-bold text-white">1st Floor</p>
+            </div>
+            <div>
+              <p className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest mb-2">Monthly Rent</p>
+              <p className="text-sm font-bold text-white">$1,200</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="glass-dark p-8 rounded-[32px] neon-border">
+          <h3 className="text-xl font-bold text-white mb-6">Payment History</h3>
+          <div className="space-y-4">
+            {INVOICES.map((inv) => (
+              <div key={inv.id} className="flex items-center justify-between p-4 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all">
+                <div className="flex items-center gap-4">
+                  <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-500">
+                    <CreditCard size={20} />
+                  </div>
+                  <div>
+                    <p className="font-bold text-white">{inv.id}</p>
+                    <p className="text-xs text-soft-gray/40">{inv.date}</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="font-black text-white">${inv.amount}</p>
+                  <span className={cn(
+                    "text-[10px] font-bold uppercase tracking-widest",
+                    inv.status === 'Paid' ? "text-emerald-500" : "text-amber-500"
+                  )}>{inv.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-8">
+        <div className="glass-dark p-8 rounded-[32px] neon-border">
+          <h3 className="text-xl font-bold text-white mb-6">Support Tickets</h3>
+          <div className="space-y-4">
+            {COMPLAINTS.length === 0 ? (
+              <EmptyState icon={ShieldAlert} title="No Tickets" message="You don't have any open support tickets." />
+            ) : (
+              COMPLAINTS.map((ticket) => (
+                <div key={ticket.id} className="p-4 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all">
+                  <div className="flex justify-between items-start mb-2">
+                    <span className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">{ticket.id}</span>
+                    <span className={cn(
+                      "px-2 py-0.5 rounded-full text-[8px] font-bold uppercase tracking-widest",
+                      ticket.status === 'Resolved' ? "bg-emerald-500/10 text-emerald-500" : "bg-amber-500/10 text-amber-500"
+                    )}>{ticket.status}</span>
+                  </div>
+                  <p className="text-sm font-bold text-white mb-1">{ticket.category}</p>
+                  <p className="text-xs text-soft-gray/40 truncate">{ticket.description}</p>
+                </div>
+              ))
+            )}
+          </div>
+          <button className="w-full mt-6 py-3 rounded-xl border border-white/10 text-white text-xs font-bold hover:bg-white/5 transition-all">
+            Create New Ticket
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+const TaskManagement = () => {
+  const [tasks, setTasks] = useState(INITIAL_TASKS);
+  const [newTask, setNewTask] = useState('');
+
+  const addTask = () => {
+    if (!newTask.trim()) return;
+    setTasks([...tasks, { id: Date.now(), text: newTask, completed: false }]);
+    setNewTask('');
+  };
+
+  const toggleTask = (id: number) => {
+    setTasks(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
+  };
+
+  const deleteTask = (id: number) => {
+    setTasks(tasks.filter(t => t.id !== id));
+  };
+
+  return (
+    <div className="glass-dark p-8 rounded-[32px] neon-border">
+      <h3 className="text-xl font-bold text-white mb-6">Personal Tasks</h3>
+      <div className="flex gap-3 mb-6">
+        <input 
+          type="text" 
+          value={newTask}
+          onChange={(e) => setNewTask(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && addTask()}
+          placeholder="Add a new task..." 
+          className="flex-1 px-4 py-3 rounded-xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white text-sm"
+        />
+        <button onClick={addTask} className="p-3 premium-gradient rounded-xl text-white shadow-lg shadow-maroon-light/20">
+          <Plus size={20} />
+        </button>
+      </div>
+      <div className="space-y-3">
+        {tasks.length === 0 ? (
+          <EmptyState icon={CheckCircle2} title="All Done!" message="You have no pending tasks." />
+        ) : (
+          tasks.map((task) => (
+            <div key={task.id} className="flex items-center justify-between p-4 rounded-2xl bg-white/5 border border-white/5 group">
+              <div className="flex items-center gap-4">
+                <button 
+                  onClick={() => toggleTask(task.id)}
+                  className={cn(
+                    "w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all",
+                    task.completed ? "bg-emerald-500 border-emerald-500 text-white" : "border-white/10 hover:border-maroon-light"
+                  )}
+                >
+                  {task.completed && <Check size={14} />}
+                </button>
+                <span className={cn("text-sm font-medium transition-all", task.completed ? "text-soft-gray/30 line-through" : "text-white")}>
+                  {task.text}
+                </span>
+              </div>
+              <button onClick={() => deleteTask(task.id)} className="p-2 text-soft-gray/20 hover:text-rose-500 opacity-0 group-hover:opacity-100 transition-all">
+                <X size={16} />
+              </button>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
@@ -450,6 +1334,7 @@ const AuthPage = ({ onLogin }: { onLogin: () => void }) => {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-dark-bg overflow-hidden relative">
+      <FloatingParticles />
       {/* Left Side: Illustration & Branding */}
       <div className="hidden lg:flex lg:w-1/2 premium-gradient relative items-center justify-center p-20 overflow-hidden">
         <div className="absolute inset-0 opacity-20">
@@ -812,10 +1697,12 @@ const StatCard = ({ title, value, change, icon: Icon, trend, loading }: any) => 
 );
 
 const SidebarItem = ({ icon: Icon, label, active, onClick, collapsed }: any) => (
-  <button
+  <motion.button
+    whileHover={{ x: 4 }}
+    whileTap={{ scale: 0.98 }}
     onClick={onClick}
     className={cn(
-      "flex items-center gap-4 px-4 py-3 rounded-xl transition-all duration-300 w-full group relative overflow-hidden",
+      "flex items-center gap-4 px-4 py-3 rounded-xl transition-all duration-300 w-full group relative overflow-hidden ripple-effect",
       active 
         ? "premium-gradient text-white shadow-lg shadow-primary-purple/30" 
         : "text-soft-gray/60 hover:bg-white/5 hover:text-white"
@@ -829,20 +1716,142 @@ const SidebarItem = ({ icon: Icon, label, active, onClick, collapsed }: any) => 
         className="absolute left-0 w-1 h-6 bg-white rounded-r-full"
       />
     )}
-  </button>
-);
-
-const ChatbotButton = () => (
-  <motion.button
-    whileHover={{ scale: 1.1 }}
-    whileTap={{ scale: 0.9 }}
-    className="fixed bottom-8 right-8 w-14 h-14 premium-gradient rounded-full flex items-center justify-center shadow-2xl shadow-primary-purple/40 z-50"
-  >
-    <MessageSquare className="text-white" size={28} />
   </motion.button>
 );
 
 // --- Main Application ---
+
+const InvoiceModal = ({ isOpen, onClose, invoice }: any) => {
+  if (!isOpen || !invoice) return null;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <motion.div 
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+        />
+        <motion.div 
+          initial={{ opacity: 0, scale: 0.9, y: 20 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.9, y: 20 }}
+          className="relative w-full max-w-2xl glass-dark rounded-[32px] overflow-hidden neon-border"
+        >
+          <div className="p-8 border-b border-white/5 flex justify-between items-center bg-white/5">
+            <div>
+              <h3 className="text-2xl font-black text-white">Invoice <span className="premium-gradient-text">{invoice.id}</span></h3>
+              <p className="text-xs text-soft-gray/40 font-bold uppercase tracking-widest mt-1">Generated on {invoice.date}</p>
+            </div>
+            <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full text-soft-gray/40 transition-all">
+              <X size={24} />
+            </button>
+          </div>
+
+          <div className="p-10 space-y-10 max-h-[70vh] overflow-y-auto custom-scrollbar">
+            <div className="grid grid-cols-2 gap-10">
+              <div>
+                <p className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest mb-3">From</p>
+                <div className="space-y-1">
+                  <p className="font-bold text-white">SAMS Management</p>
+                  <p className="text-sm text-soft-gray/60">123 University Ave</p>
+                  <p className="text-sm text-soft-gray/60">Tech City, TC 54321</p>
+                  <p className="text-sm text-soft-gray/60">billing@sams.edu</p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest mb-3">To</p>
+                <div className="space-y-1">
+                  <p className="font-bold text-white">Alex Johnson</p>
+                  <p className="text-sm text-soft-gray/60">Room 101A, Premium Wing</p>
+                  <p className="text-sm text-soft-gray/60">Student ID: S001</p>
+                  <p className="text-sm text-soft-gray/60">alex@example.com</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/5 overflow-hidden">
+              <table className="w-full text-left">
+                <thead className="bg-white/5">
+                  <tr>
+                    <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">Description</th>
+                    <th className="px-6 py-4 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  <tr>
+                    <td className="px-6 py-4">
+                      <p className="font-bold text-white text-sm">Monthly Accommodation Fee</p>
+                      <p className="text-xs text-soft-gray/40">March 2024 - Premium Single Room</p>
+                    </td>
+                    <td className="px-6 py-4 text-right font-bold text-white text-sm">$1,000.00</td>
+                  </tr>
+                  <tr>
+                    <td className="px-6 py-4">
+                      <p className="font-bold text-white text-sm">Utility Charges</p>
+                      <p className="text-xs text-soft-gray/40">Electricity & Water usage</p>
+                    </td>
+                    <td className="px-6 py-4 text-right font-bold text-white text-sm">$150.00</td>
+                  </tr>
+                  <tr>
+                    <td className="px-6 py-4">
+                      <p className="font-bold text-white text-sm">Maintenance Fee</p>
+                      <p className="text-xs text-soft-gray/40">Standard monthly maintenance</p>
+                    </td>
+                    <td className="px-6 py-4 text-right font-bold text-white text-sm">$50.00</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end">
+              <div className="w-64 space-y-4">
+                <div className="flex justify-between text-sm">
+                  <span className="text-soft-gray/40">Subtotal</span>
+                  <span className="text-white font-bold">$1,200.00</span>
+                </div>
+                <div className="flex justify-between text-sm">
+                  <span className="text-soft-gray/40">Tax (0%)</span>
+                  <span className="text-white font-bold">$0.00</span>
+                </div>
+                <div className="h-[1px] bg-white/5" />
+                <div className="flex justify-between text-lg">
+                  <span className="font-bold text-white">Total</span>
+                  <span className="font-black premium-gradient-text">$1,200.00</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-emerald-500/5 border border-emerald-500/10 flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-emerald-500/20 flex items-center justify-center text-emerald-500">
+                <CheckCircle2 size={20} />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-white">Payment Status: {invoice.status}</p>
+                <p className="text-xs text-soft-gray/40">Transaction ID: TXN-90218374</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-8 border-t border-white/5 bg-white/5 flex gap-4">
+            <button 
+              onClick={() => window.print()}
+              className="flex-1 py-4 bg-white/5 border border-white/10 text-white rounded-2xl font-bold hover:bg-white/10 transition-all flex items-center justify-center gap-3"
+            >
+              <Download size={20} />
+              Download PDF
+            </button>
+            <button className="flex-1 py-4 premium-gradient text-white rounded-2xl font-bold shadow-xl shadow-maroon-light/20 hover:scale-105 transition-all">
+              Print Invoice
+            </button>
+          </div>
+        </motion.div>
+      </div>
+    </AnimatePresence>
+  );
+};
 
 const RoomTransferModal = ({ isOpen, onClose, onSubmit }: any) => {
   const [loading, setLoading] = useState(false);
@@ -1030,11 +2039,22 @@ const DashboardRow = ({ icon: Icon, title, value, actionLabel, onAction, childre
 
 export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [userRole, setUserRole] = useState<'Admin' | 'Resident'>('Resident');
   const [darkMode, setDarkMode] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState('Dashboard');
+  const [activeSettingsTab, setActiveSettingsTab] = useState('account');
   const [loading, setLoading] = useState(false);
   const [showTransferModal, setShowTransferModal] = useState(false);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
+  const [showNotificationPanel, setShowNotificationPanel] = useState(false);
+  const [selectedInvoice, setSelectedInvoice] = useState<any>(null);
+  const [isPageLoading, setIsPageLoading] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsPageLoading(false), 2000);
+    return () => clearTimeout(timer);
+  }, []);
   
   // Settings State
   const [notifSettings, setNotifSettings] = useState({
@@ -1059,16 +2079,7 @@ export default function App() {
   const itemsPerPage = 5;
   const totalPages = Math.ceil(INVOICES.length / itemsPerPage);
 
-  // Chat State
-  const [activeChat, setActiveChat] = useState(CONVERSATIONS[0]);
-  const [chatMessage, setChatMessage] = useState('');
   const [toasts, setToasts] = useState<any[]>([]);
-
-  const handleSendMessage = () => {
-    if (!chatMessage.trim()) return;
-    addToast('Message sent!', 'success');
-    setChatMessage('');
-  };
 
   const addToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now();
@@ -1081,8 +2092,10 @@ export default function App() {
   useEffect(() => {
     if (darkMode) {
       document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
     } else {
       document.documentElement.classList.remove('dark');
+      document.documentElement.classList.add('light');
     }
   }, [darkMode]);
 
@@ -1102,6 +2115,7 @@ export default function App() {
   return (
     <div className={cn("min-h-screen flex bg-dark-bg text-white-text selection:bg-maroon-light/30", darkMode ? "dark" : "")}>
       <div className="animated-bg" />
+      <FloatingParticles />
       
       {/* Sidebar */}
       <aside className={cn(
@@ -1124,7 +2138,8 @@ export default function App() {
         </div>
 
         <nav className="flex-1 px-4 py-6 space-y-2 overflow-y-auto custom-scrollbar">
-          <SidebarItem icon={LayoutDashboard} label="Dashboard" active={activeTab === 'Dashboard'} onClick={() => setActiveTab('Dashboard')} collapsed={sidebarCollapsed} />
+          <SidebarItem icon={LayoutDashboard} label={userRole === 'Admin' ? 'Admin Dashboard' : 'Resident Portal'} active={activeTab === 'Dashboard'} onClick={() => setActiveTab('Dashboard')} collapsed={sidebarCollapsed} />
+          {userRole === 'Admin' && <SidebarItem icon={Users} label="Students" active={activeTab === 'Students'} onClick={() => setActiveTab('Students')} collapsed={sidebarCollapsed} />}
           <SidebarItem icon={Home} label="Rooms" active={activeTab === 'Rooms'} onClick={() => setActiveTab('Rooms')} collapsed={sidebarCollapsed} />
           <SidebarItem icon={CreditCard} label="Payments" active={activeTab === 'Payments'} onClick={() => setActiveTab('Payments')} collapsed={sidebarCollapsed} />
           <SidebarItem icon={MessageSquare} label="Messages" active={activeTab === 'Messages'} onClick={() => setActiveTab('Messages')} collapsed={sidebarCollapsed} />
@@ -1154,30 +2169,72 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-4">
-              <button onClick={() => setDarkMode(!darkMode)} className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-colors">
-                {darkMode ? <Sun size={20} /> : <Moon size={20} />}
-              </button>
-              <div className="relative">
-                <button onClick={() => setActiveTab('Notifications')} className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-colors relative">
-                  <Bell size={20} />
-                  <span className="absolute top-2 right-2 w-2 h-2 bg-maroon-light rounded-full border-2 border-dark-bg" />
+              <AppTooltip content="Toggle Role (Demo)">
+                <button 
+                  onClick={() => setUserRole(userRole === 'Admin' ? 'Resident' : 'Admin')}
+                  className="px-3 py-1.5 rounded-lg bg-maroon-light/10 text-maroon-light text-[10px] font-bold uppercase tracking-widest border border-maroon-light/20 hover:bg-maroon-light hover:text-white transition-all"
+                >
+                  {userRole} Mode
                 </button>
+              </AppTooltip>
+              <AppTooltip content={darkMode ? "Light Mode" : "Dark Mode"}>
+                <button onClick={() => setDarkMode(!darkMode)} className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-colors hover:scale-110 active:scale-95">
+                  {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+                </button>
+              </AppTooltip>
+              <div className="relative">
+                <AppTooltip content="Notifications">
+                  <button onClick={() => setShowNotificationPanel(true)} className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-colors relative hover:scale-110 active:scale-95">
+                    <Bell size={20} />
+                    <span className="absolute top-2 right-2 w-2 h-2 bg-maroon-light rounded-full border-2 border-dark-bg animate-ping" />
+                    <span className="absolute top-2 right-2 w-2 h-2 bg-maroon-light rounded-full border-2 border-dark-bg" />
+                  </button>
+                </AppTooltip>
               </div>
+              <AppTooltip content="Settings">
+                <button onClick={() => setActiveTab('Settings')} className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40 transition-colors hover:scale-110 active:scale-95">
+                  <Settings size={20} />
+                </button>
+              </AppTooltip>
               <div className="h-8 w-[1px] bg-white/5 mx-2" />
               <div className="flex items-center gap-3 pl-2">
                 <div className="text-right hidden sm:block">
-                  <p className="text-sm font-bold text-white">Alex Johnson</p>
-                  <p className="text-[10px] text-soft-gray/40 uppercase font-bold">Premium Resident</p>
+                  <p className="text-sm font-bold text-white">{userRole === 'Admin' ? 'Admin User' : 'Alex Johnson'}</p>
+                  <p className="text-[10px] text-soft-gray/40 uppercase font-bold">{userRole === 'Admin' ? 'System Administrator' : 'Premium Resident'}</p>
                 </div>
-                <img src="https://picsum.photos/seed/alex/40/40" className="w-10 h-10 rounded-xl border border-white/10" referrerPolicy="no-referrer" alt="avatar" />
+                <img src={userRole === 'Admin' ? "https://picsum.photos/seed/admin/40/40" : "https://picsum.photos/seed/alex/40/40"} className="w-10 h-10 rounded-xl border border-white/10" referrerPolicy="no-referrer" alt="avatar" />
               </div>
             </div>
           </div>
         </header>
 
         {/* Dashboard Content */}
-        <div className="p-6 md:p-8 space-y-8 max-w-7xl mx-auto relative">
-          {/* Toasts */}
+        <div className="p-6 md:p-8 space-y-8 max-w-7xl mx-auto relative min-h-screen">
+          {isPageLoading ? (
+            <div className="space-y-8">
+              <div className="flex justify-between items-center">
+                <div className="space-y-2">
+                  <Skeleton className="w-64 h-10" />
+                  <Skeleton className="w-48 h-4" />
+                </div>
+                <div className="flex gap-3">
+                  <Skeleton className="w-32 h-12 rounded-2xl" />
+                  <Skeleton className="w-32 h-12 rounded-2xl" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {[...Array(4)].map((_, i) => (
+                  <Skeleton key={i} className="h-32 rounded-[32px]" />
+                ))}
+              </div>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <Skeleton className="lg:col-span-2 h-[400px] rounded-[32px]" />
+                <Skeleton className="h-[400px] rounded-[32px]" />
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Toasts */}
           <div className="toast-container">
             <AnimatePresence>
               {toasts.map(toast => (
@@ -1203,86 +2260,78 @@ export default function App() {
           </div>
 
           {activeTab === 'Dashboard' && (
-            <>
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-3xl font-bold text-white">Welcome, <span className="premium-gradient-text">Alex Johnson</span></h1>
-                  <p className="text-soft-gray/40 mt-1">Your premium accommodation dashboard is ready.</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <ArrowButton label="Pay Fees" onClick={() => setActiveTab('Payments')} variant="gradient" />
-                  <ArrowButton label="Support" onClick={() => setActiveTab('Complaints')} variant="outline" />
-                </div>
-              </div>
-
-              {/* Row-wise Dashboard */}
-              <div className="space-y-5">
-                <DashboardRow 
-                  icon={Home} 
-                  title="Your Room" 
-                  value="101A" 
-                  actionLabel="View Details" 
-                  onAction={() => setActiveTab('Rooms')}
-                  delay={0.1}
-                >
-                  <span className="px-3 py-1 bg-emerald-500/10 text-emerald-500 rounded-full text-[10px] font-bold border border-emerald-500/20 uppercase tracking-widest">Occupied</span>
-                </DashboardRow>
-
-                <DashboardRow 
-                  icon={CreditCard} 
-                  title="Payment Due" 
-                  value="$1,200" 
-                  actionLabel="Pay Now" 
-                  onAction={() => setActiveTab('Payments')}
-                  delay={0.2}
-                >
-                  <CountdownTimer targetDate="2024-04-01T00:00:00" />
-                </DashboardRow>
-
-                <DashboardRow 
-                  icon={MessageSquare} 
-                  title="Unread Messages" 
-                  value="3" 
-                  actionLabel="Open Chat" 
-                  onAction={() => setActiveTab('Messages')}
-                  delay={0.3}
-                >
-                  <div className="flex -space-x-2">
-                    {[1, 2, 3].map(i => (
-                      <img key={i} src={`https://picsum.photos/seed/${i}/32/32`} className="w-8 h-8 rounded-full border-2 border-dark-bg" referrerPolicy="no-referrer" alt="user" />
-                    ))}
+            userRole === 'Admin' ? (
+              <motion.div 
+                initial={{ opacity: 0, y: 20 }} 
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5 }}
+                className="space-y-8"
+              >
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                  <div>
+                    <h2 className="text-4xl font-black text-white tracking-tighter">Admin <span className="premium-gradient-text">Dashboard</span></h2>
+                    <p className="text-soft-gray/40 font-medium mt-1">System overview and management</p>
                   </div>
-                </DashboardRow>
-
-                <DashboardRow 
-                  icon={Zap} 
-                  title="System Status" 
-                  value="All Good" 
-                  actionLabel="Check Logs" 
-                  onAction={() => addToast('System logs are clear.', 'info')}
-                  delay={0.4}
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
-                    <span className="text-xs text-emerald-500 font-bold">Live</span>
+                  <div className="flex gap-3">
+                    <ArrowButton label="Export Data" variant="outline" />
+                    <ArrowButton label="System Settings" variant="maroon" />
                   </div>
-                </DashboardRow>
-              </div>
+                </div>
 
-              {/* Revenue & Activity */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="lg:col-span-2">
-                  <RevenueAnalysis />
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                  <DashboardCard icon={Users} label="Total Students" value="420" trend="+5.2%" color="maroon" />
+                  <DashboardCard icon={Home} label="Occupancy Rate" value="92%" trend="+2.1%" color="purple" />
+                  <DashboardCard icon={CreditCard} label="Revenue" value="$42.8k" trend="+12.5%" color="maroon" />
+                  <DashboardCard icon={ShieldCheck} label="Active Tickets" value="12" trend="-4" color="purple" />
                 </div>
-                <div>
-                  <RecentActivity />
+
+                <RevenueAnalysis />
+                
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                  <div className="lg:col-span-2 space-y-8">
+                    <AvailableProperties />
+                    <StudentManagement />
+                  </div>
+                  <div>
+                    <RecentActivity />
+                  </div>
                 </div>
-              </div>
-            </>
+              </motion.div>
+            ) : (
+              <motion.div 
+                initial={{ opacity: 0, y: 20 }} 
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5 }}
+                className="space-y-8"
+              >
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                  <div>
+                    <h2 className="text-4xl font-black text-white tracking-tighter">Resident <span className="premium-gradient-text">Portal</span></h2>
+                    <p className="text-soft-gray/40 font-medium mt-1">Welcome back, Alex Johnson</p>
+                  </div>
+                  <div className="flex gap-3">
+                    <ArrowButton label="Pay Rent" variant="maroon" />
+                    <ArrowButton label="Support" variant="outline" />
+                  </div>
+                </div>
+                <ResidentDashboard />
+              </motion.div>
+            )
+          )}
+
+          {activeTab === 'Students' && (
+            <motion.div initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
+              <StudentManagement />
+            </motion.div>
           )}
 
           {activeTab === 'Rooms' && (
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-8">
+            <motion.div 
+              initial={{ opacity: 0, y: 20 }} 
+              animate={{ opacity: 1, y: 0 }} 
+              transition={{ duration: 0.5 }}
+              className="space-y-8"
+            >
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-3xl font-bold text-white">Room <span className="text-maroon-light">101A</span></h2>
@@ -1413,7 +2462,16 @@ export default function App() {
                         <CountdownTimer targetDate="2024-04-01T00:00:00" />
                         <div className="flex gap-3 w-full">
                           <button className="flex-1 py-4 premium-gradient text-white rounded-2xl font-bold shadow-xl shadow-maroon-light/20 hover:scale-105 transition-all">Pay Now</button>
-                          <ArrowButton direction="download" label="Invoice PDF" />
+                          <button 
+                            onClick={() => {
+                              setSelectedInvoice({ id: '#INV-004', amount: 1200, status: 'Pending', date: 'April 01, 2024' });
+                              setShowInvoiceModal(true);
+                            }}
+                            className="flex-1 py-4 bg-white/5 border border-white/10 text-white rounded-2xl font-bold hover:bg-white/10 transition-all flex items-center justify-center gap-3"
+                          >
+                            <FileText size={20} />
+                            View Invoice
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -1455,6 +2513,15 @@ export default function App() {
                               </td>
                               <td className="px-8 py-6 text-sm text-soft-gray/40">{inv.date}</td>
                               <td className="px-8 py-6 text-right">
+                                <button 
+                                  onClick={() => {
+                                    setSelectedInvoice(inv);
+                                    setShowInvoiceModal(true);
+                                  }}
+                                  className="p-2 text-soft-gray/40 hover:text-maroon-light transition-colors"
+                                >
+                                  <Eye size={18} />
+                                </button>
                                 <button className="p-2 text-soft-gray/40 hover:text-maroon-light transition-colors">
                                   <Download size={18} />
                                 </button>
@@ -1530,183 +2597,87 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                <div className="lg:col-span-2 space-y-4">
-                  {[
-                    { id: 'TKT-1024', title: 'AC Not Cooling', category: 'Maintenance', status: 'In Progress', date: '2 hours ago', priority: 'High' },
-                    { id: 'TKT-1025', title: 'WiFi Connectivity Issue', category: 'IT Support', status: 'Open', date: '5 hours ago', priority: 'Medium' },
-                    { id: 'TKT-1020', title: 'Monthly Rent Query', category: 'Billing', status: 'Resolved', date: '2 days ago', priority: 'Low' },
-                  ].map((tkt, i) => (
-                    <motion.div
-                      key={tkt.id}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.1 }}
-                      className="glass-dark p-6 rounded-2xl border border-white/5 hover:border-maroon-light/30 transition-all group cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between mb-4">
-                        <div className="flex items-center gap-3">
-                          <span className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">{tkt.id}</span>
-                          <span className={cn(
-                            "px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest",
-                            tkt.priority === 'High' ? "bg-rose-500/20 text-rose-500" :
-                            tkt.priority === 'Medium' ? "bg-amber-500/20 text-amber-500" : "bg-emerald-500/20 text-emerald-500"
-                          )}>
-                            {tkt.priority} Priority
-                          </span>
+              {COMPLAINTS.length === 0 ? (
+                <EmptyState icon={ShieldAlert} title="No Tickets" message="You don't have any open support tickets. Everything looks good!" />
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                  <div className="lg:col-span-2 space-y-4">
+                    {COMPLAINTS.map((tkt, i) => (
+                      <motion.div
+                        key={tkt.id}
+                        initial={{ opacity: 0, x: -20 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: i * 0.1 }}
+                        className="glass-dark p-6 rounded-2xl border border-white/5 hover:border-maroon-light/30 transition-all group cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between mb-4">
+                          <div className="flex items-center gap-3">
+                            <span className="text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">{tkt.id}</span>
+                            <span className={cn(
+                              "px-2 py-0.5 rounded text-[8px] font-bold uppercase tracking-widest",
+                              tkt.priority === 'High' ? "bg-rose-500/20 text-rose-500" :
+                              tkt.priority === 'Medium' ? "bg-amber-500/20 text-amber-500" : "bg-emerald-500/20 text-emerald-500"
+                            )}>
+                              {tkt.priority} Priority
+                            </span>
+                          </div>
+                          <span className="text-xs text-soft-gray/40">{tkt.date}</span>
                         </div>
-                        <span className="text-xs text-soft-gray/40">{tkt.date}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <h4 className="text-lg font-bold text-white group-hover:text-maroon-light transition-colors">{tkt.title}</h4>
-                          <p className="text-sm text-soft-gray/40">{tkt.category}</p>
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <h4 className="text-lg font-bold text-white group-hover:text-maroon-light transition-colors">{tkt.category}</h4>
+                            <p className="text-sm text-soft-gray/40 truncate max-w-md">{tkt.description}</p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className={cn(
+                              "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
+                              tkt.status === 'Resolved' ? "bg-emerald-500/10 text-emerald-500" :
+                              tkt.status === 'In Progress' ? "bg-primary-purple/10 text-primary-purple" : "bg-white/5 text-soft-gray/40"
+                            )}>
+                              {tkt.status}
+                            </span>
+                            <ChevronRight size={18} className="text-soft-gray/20 group-hover:text-white transition-colors" />
+                          </div>
                         </div>
-                        <div className="flex items-center gap-3">
-                          <span className={cn(
-                            "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
-                            tkt.status === 'Resolved' ? "bg-emerald-500/10 text-emerald-500" :
-                            tkt.status === 'In Progress' ? "bg-primary-purple/10 text-primary-purple" : "bg-white/5 text-soft-gray/40"
-                          )}>
-                            {tkt.status}
-                          </span>
-                          <ChevronRight size={18} className="text-soft-gray/20 group-hover:text-white transition-colors" />
-                        </div>
-                      </div>
-                    </motion.div>
-                  ))}
-                </div>
+                      </motion.div>
+                    ))}
+                  </div>
 
-                <div className="space-y-8">
-                  <div className="glass-dark p-8 rounded-[32px] neon-border">
-                    <h3 className="text-xl font-bold text-white mb-6">Support Stats</h3>
-                    <div className="space-y-6">
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-soft-gray/40">Open Tickets</span>
-                        <span className="text-xl font-bold text-white">2</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-soft-gray/40">Resolved This Month</span>
-                        <span className="text-xl font-bold text-emerald-500">14</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-sm text-soft-gray/40">Avg. Response Time</span>
-                        <span className="text-xl font-bold text-primary-purple">2.4h</span>
+                  <div className="space-y-8">
+                    <div className="glass-dark p-8 rounded-[32px] neon-border">
+                      <h3 className="text-xl font-bold text-white mb-6">Support Stats</h3>
+                      <div className="space-y-6">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-soft-gray/40">Open Tickets</span>
+                          <span className="text-xl font-bold text-white">2</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-soft-gray/40">Resolved This Month</span>
+                          <span className="text-xl font-bold text-emerald-500">14</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-soft-gray/40">Avg. Response Time</span>
+                          <span className="text-xl font-bold text-primary-purple">2.4h</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="glass-dark p-8 rounded-[32px] neon-border">
-                    <h3 className="text-xl font-bold text-white mb-4">Need Help?</h3>
-                    <p className="text-xs text-soft-gray/40 mb-6">Our support team is available 24/7 for urgent matters.</p>
-                    <button className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-bold hover:bg-white/10 transition-all flex items-center justify-center gap-3">
-                      <Phone size={20} />
-                      Call Warden
-                    </button>
+                    <div className="glass-dark p-8 rounded-[32px] neon-border">
+                      <h3 className="text-xl font-bold text-white mb-4">Need Help?</h3>
+                      <p className="text-xs text-soft-gray/40 mb-6">Our support team is available 24/7 for urgent matters.</p>
+                      <button className="w-full py-4 rounded-2xl bg-white/5 border border-white/10 text-white font-bold hover:bg-white/10 transition-all flex items-center justify-center gap-3">
+                        <Phone size={20} />
+                        Call Warden
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </motion.div>
           )}
 
           {activeTab === 'Messages' && (
-            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="h-[calc(100vh-200px)] flex glass-dark rounded-[32px] overflow-hidden neon-border">
-              {/* Chat Sidebar */}
-              <div className="w-80 border-r border-white/5 flex flex-col">
-                <div className="p-6 border-b border-white/5">
-                  <h3 className="text-xl font-bold text-white mb-4">Messages</h3>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-soft-gray/40" size={16} />
-                    <input type="text" placeholder="Search chats..." className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border-none outline-none focus:ring-2 focus:ring-maroon-light text-sm text-white" />
-                  </div>
-                </div>
-                <div className="flex-1 overflow-y-auto p-4 space-y-2 custom-scrollbar">
-                  {[
-                    { name: 'Sarah Miller', lastMsg: 'Hey, did you check the...', time: '2m', unread: 2, online: true },
-                    { name: 'John Doe', lastMsg: 'The meeting is at 6...', time: '1h', unread: 0, online: false },
-                    { name: 'Hostel Warden', lastMsg: 'Your request has been...', time: '3h', unread: 0, online: true },
-                    { name: 'Maintenance Team', lastMsg: 'We will visit your room...', time: '5h', unread: 1, online: false },
-                  ].map((chat, i) => (
-                    <div key={i} className="flex items-center gap-4 p-3 rounded-2xl hover:bg-white/5 transition-all cursor-pointer group">
-                      <div className="relative">
-                        <img src={`https://picsum.photos/seed/${chat.name}/40/40`} className="w-10 h-10 rounded-xl border border-white/10" referrerPolicy="no-referrer" alt="avatar" />
-                        {chat.online && <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-dark-bg" />}
-                      </div>
-                      <div className="flex-1 min-w-0 text-left">
-                        <div className="flex justify-between items-center mb-1">
-                          <p className="font-bold text-white text-sm truncate">{chat.name}</p>
-                          <span className="text-[10px] text-soft-gray/40">{chat.time}</span>
-                        </div>
-                        <p className="text-xs text-soft-gray/40 truncate">{chat.lastMsg}</p>
-                      </div>
-                      {chat.unread > 0 && (
-                        <div className="w-5 h-5 bg-maroon-light rounded-full flex items-center justify-center">
-                          <span className="text-[10px] font-bold text-white">{chat.unread}</span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Chat Main Area */}
-              <div className="flex-1 flex flex-col bg-white/[0.02]">
-                <div className="p-6 border-b border-white/5 flex items-center justify-between bg-dark-bg/40">
-                  <div className="flex items-center gap-4">
-                    <img src="https://picsum.photos/seed/sarah/40/40" className="w-12 h-12 rounded-xl border border-white/10" referrerPolicy="no-referrer" alt="avatar" />
-                    <div>
-                      <p className="font-bold text-white">Sarah Miller</p>
-                      <p className="text-xs text-emerald-500 font-bold">Online</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40"><Phone size={20} /></button>
-                    <button className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40"><Video size={20} /></button>
-                    <button className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40"><MoreVertical size={20} /></button>
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto p-8 space-y-6 custom-scrollbar">
-                  <div className="flex justify-center">
-                    <span className="px-4 py-1 rounded-full bg-white/5 text-[10px] font-bold text-soft-gray/40 uppercase tracking-widest">Today</span>
-                  </div>
-                  
-                  <div className="flex items-end gap-3 max-w-[70%]">
-                    <img src="https://picsum.photos/seed/sarah/32/32" className="w-8 h-8 rounded-lg" referrerPolicy="no-referrer" alt="avatar" />
-                    <div className="p-4 rounded-2xl rounded-bl-none bg-white/5 border border-white/5 text-sm text-white">
-                      Hey Alex! Did you check the new utility bill? It seems a bit high this month.
-                    </div>
-                  </div>
-
-                  <div className="flex items-end gap-3 max-w-[70%] ml-auto flex-row-reverse">
-                    <img src="https://picsum.photos/seed/alex/32/32" className="w-8 h-8 rounded-lg" referrerPolicy="no-referrer" alt="avatar" />
-                    <div className="p-4 rounded-2xl rounded-br-none premium-gradient text-sm text-white shadow-lg shadow-maroon-light/10">
-                      Yeah, I noticed that too. I think it's because of the extra AC usage last week.
-                    </div>
-                  </div>
-
-                  <div className="flex items-end gap-3 max-w-[70%]">
-                    <img src="https://picsum.photos/seed/sarah/32/32" className="w-8 h-8 rounded-lg" referrerPolicy="no-referrer" alt="avatar" />
-                    <div className="p-4 rounded-2xl rounded-bl-none bg-white/5 border border-white/5 text-sm text-white">
-                      That makes sense. We should probably be more careful next time!
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-6 border-t border-white/5 bg-dark-bg/40">
-                  <div className="flex items-center gap-4">
-                    <button className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40"><Paperclip size={20} /></button>
-                    <div className="flex-1 relative">
-                      <input type="text" placeholder="Type your message..." className="w-full pl-4 pr-12 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
-                      <button className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-maroon-light text-white rounded-xl shadow-lg shadow-maroon-light/20 hover:scale-105 transition-all">
-                        <Send size={20} />
-                      </button>
-                    </div>
-                    <button className="p-2 hover:bg-white/5 rounded-xl text-soft-gray/40"><Mic size={20} /></button>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
+            <MessagingTab userRole={userRole} />
           )}
 
           {activeTab === 'Profile' && (
@@ -1795,6 +2766,8 @@ export default function App() {
                 </div>
 
                 <div className="lg:col-span-2 space-y-6">
+                  <TaskManagement />
+                  
                   <div className="glass-dark p-8 rounded-[32px] neon-border">
                     <h4 className="text-lg font-bold text-white mb-6 flex items-center gap-2">
                       <User size={20} className="text-maroon-light" /> Personal Information
@@ -1891,15 +2864,16 @@ export default function App() {
                   {[
                     { id: 'account', label: 'Account', icon: User },
                     { id: 'notifications', label: 'Notifications', icon: Bell },
-                    { id: 'privacy', label: 'Privacy', icon: Eye },
-                    { id: 'theme', label: 'Theme', icon: Zap },
+                    { id: 'billing', label: 'Billing', icon: CreditCard },
+                    { id: 'theme', label: 'Appearance', icon: Zap },
                     { id: 'security', label: 'Security', icon: Shield }
                   ].map((item) => (
                     <button 
                       key={item.id}
+                      onClick={() => setActiveSettingsTab(item.id)}
                       className={cn(
                         "w-full flex items-center gap-3 px-6 py-4 rounded-2xl font-bold transition-all",
-                        item.id === 'account' ? "bg-maroon-light text-white shadow-lg shadow-maroon-light/20" : "text-soft-gray/40 hover:bg-white/5 hover:text-white"
+                        activeSettingsTab === item.id ? "bg-maroon-light text-white shadow-lg shadow-maroon-light/20" : "text-soft-gray/40 hover:bg-white/5 hover:text-white"
                       )}
                     >
                       <item.icon size={20} />
@@ -1910,75 +2884,188 @@ export default function App() {
 
                 <div className="lg:col-span-3 space-y-8">
                   <div className="glass-dark p-8 rounded-[32px] neon-border space-y-8">
-                    <div className="space-y-6">
-                      <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                        <User size={20} className="text-maroon-light" /> General Account Settings
-                      </h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="space-y-2">
-                          <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Display Name</label>
-                          <input type="text" defaultValue="Alex Johnson" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                    {activeSettingsTab === 'account' && (
+                      <div className="space-y-8">
+                        <div className="space-y-6">
+                          <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                            <User size={20} className="text-maroon-light" /> General Account Settings
+                          </h3>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-2">
+                              <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Display Name</label>
+                              <input type="text" defaultValue="Alex Johnson" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Email Address</label>
+                              <input type="email" defaultValue="alex@example.com" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                            </div>
+                          </div>
                         </div>
-                        <div className="space-y-2">
-                          <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Email Address</label>
-                          <input type="email" defaultValue="alex@example.com" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                        <div className="pt-8 border-t border-white/5 space-y-6">
+                          <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                            <Phone size={20} className="text-maroon-light" /> Contact Details
+                          </h3>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div className="space-y-2">
+                              <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Phone Number</label>
+                              <input type="text" defaultValue="+1 234 567 890" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                            </div>
+                            <div className="space-y-2">
+                              <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Secondary Email</label>
+                              <input type="email" placeholder="Optional" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    )}
 
-                    <div className="pt-8 border-t border-white/5 space-y-6">
-                      <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                        <Shield size={20} className="text-amber-500" /> Security Preferences
-                      </h3>
-                      <div className="space-y-4">
-                        {[
-                          { label: 'Two-Factor Authentication', desc: 'Add an extra layer of security to your account.', enabled: true },
-                          { label: 'Login Alerts', desc: 'Get notified of new login attempts from unknown devices.', enabled: true },
-                          { label: 'Biometric Login', desc: 'Use FaceID or Fingerprint for faster access.', enabled: false }
-                        ].map((setting, i) => (
-                          <div key={i} className="flex items-center justify-between p-6 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all group">
-                            <div className="space-y-1">
-                              <p className="font-bold text-white group-hover:text-maroon-light transition-colors">{setting.label}</p>
-                              <p className="text-sm text-soft-gray/40">{setting.desc}</p>
+                    {activeSettingsTab === 'notifications' && (
+                      <div className="space-y-8">
+                        <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                          <Bell size={20} className="text-maroon-light" /> Notification Preferences
+                        </h3>
+                        <div className="space-y-4">
+                          {[
+                            { label: 'Push Notifications', desc: 'Receive alerts on your device.', key: 'receive' },
+                            { label: 'Email Notifications', desc: 'Get updates via email.', key: 'email' },
+                            { label: 'Message Alerts', desc: 'Notify when you get a chat.', key: 'messages' },
+                            { label: 'Sound Effects', desc: 'Play sounds for new alerts.', key: 'sound' },
+                          ].map((setting, i) => (
+                            <div key={i} className="flex items-center justify-between p-6 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all group">
+                              <div className="space-y-1">
+                                <p className="font-bold text-white group-hover:text-maroon-light transition-colors">{setting.label}</p>
+                                <p className="text-sm text-soft-gray/40">{setting.desc}</p>
+                              </div>
+                              <button 
+                                onClick={() => setNotifSettings({...notifSettings, [setting.key]: !notifSettings[setting.key as keyof typeof notifSettings]})}
+                                className={cn(
+                                  "w-12 h-6 rounded-full transition-all relative",
+                                  notifSettings[setting.key as keyof typeof notifSettings] ? "premium-gradient" : "bg-white/10"
+                                )}
+                              >
+                                <motion.div 
+                                  animate={{ x: notifSettings[setting.key as keyof typeof notifSettings] ? 28 : 4 }}
+                                  className="absolute top-1 w-4 h-4 bg-white rounded-full shadow-lg" 
+                                />
+                              </button>
                             </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSettingsTab === 'billing' && (
+                      <div className="space-y-8">
+                        <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                          <CreditCard size={20} className="text-maroon-light" /> Billing Information
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                          <div className="space-y-2">
+                            <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Tax ID / VAT Number</label>
+                            <input type="text" defaultValue="TAX-9021-8374" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all" />
+                          </div>
+                          <div className="space-y-2">
+                            <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Billing Currency</label>
+                            <select className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all appearance-none">
+                              <option value="USD">USD ($)</option>
+                              <option value="INR">INR (₹)</option>
+                              <option value="EUR">EUR (€)</option>
+                            </select>
+                          </div>
+                          <div className="md:col-span-2 space-y-2">
+                            <label className="text-xs font-bold text-soft-gray/40 uppercase tracking-widest ml-1">Billing Address</label>
+                            <textarea rows={3} defaultValue="123 University Ave, Tech City, TC 54321" className="w-full px-4 py-4 rounded-2xl bg-white/5 border border-white/5 outline-none focus:ring-2 focus:ring-maroon-light/50 text-white transition-all resize-none" />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSettingsTab === 'theme' && (
+                      <div className="space-y-8">
+                        <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                          <Zap size={20} className="text-maroon-light" /> Appearance & Theme
+                        </h3>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                          {[
+                            { id: 'light', label: 'Light Mode', icon: Sun },
+                            { id: 'dark', label: 'Dark Mode', icon: Moon },
+                            { id: 'system', label: 'System Default', icon: Monitor },
+                          ].map((t) => (
                             <button 
+                              key={t.id}
+                              onClick={() => setDarkMode(t.id === 'dark')}
                               className={cn(
-                                "w-12 h-6 rounded-full transition-all relative",
-                                setting.enabled ? "premium-gradient" : "bg-white/10"
+                                "p-6 rounded-[32px] border transition-all flex flex-col items-center gap-4",
+                                (t.id === 'dark' && darkMode) || (t.id === 'light' && !darkMode) 
+                                  ? "bg-maroon-light/10 border-maroon-light text-white" 
+                                  : "bg-white/5 border-white/5 text-soft-gray/40 hover:bg-white/10"
                               )}
                             >
-                              <motion.div 
-                                animate={{ x: setting.enabled ? 28 : 4 }}
-                                className="absolute top-1 w-4 h-4 bg-white rounded-full shadow-lg" 
-                              />
+                              <t.icon size={32} />
+                              <span className="font-bold">{t.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {activeSettingsTab === 'security' && (
+                      <div className="space-y-8">
+                        <div className="space-y-6">
+                          <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                            <Shield size={20} className="text-amber-500" /> Security Preferences
+                          </h3>
+                          <div className="space-y-4">
+                            {[
+                              { label: 'Two-Factor Authentication', desc: 'Add an extra layer of security to your account.', enabled: true },
+                              { label: 'Login Alerts', desc: 'Get notified of new login attempts from unknown devices.', enabled: true },
+                              { label: 'Biometric Login', desc: 'Use FaceID or Fingerprint for faster access.', enabled: false }
+                            ].map((setting, i) => (
+                              <div key={i} className="flex items-center justify-between p-6 rounded-2xl bg-white/5 border border-white/5 hover:bg-white/10 transition-all group">
+                                <div className="space-y-1">
+                                  <p className="font-bold text-white group-hover:text-maroon-light transition-colors">{setting.label}</p>
+                                  <p className="text-sm text-soft-gray/40">{setting.desc}</p>
+                                </div>
+                                <button 
+                                  className={cn(
+                                    "w-12 h-6 rounded-full transition-all relative",
+                                    setting.enabled ? "premium-gradient" : "bg-white/10"
+                                  )}
+                                >
+                                  <motion.div 
+                                    animate={{ x: setting.enabled ? 28 : 4 }}
+                                    className="absolute top-1 w-4 h-4 bg-white rounded-full shadow-lg" 
+                                  />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="pt-8 border-t border-white/5 space-y-6">
+                          <h3 className="text-xl font-bold text-rose-500 flex items-center gap-2">
+                            <Zap size={20} /> Danger Zone
+                          </h3>
+                          <div className="p-6 rounded-2xl bg-rose-500/5 border border-rose-500/20 flex items-center justify-between">
+                            <div>
+                              <p className="font-bold text-white">Delete Account</p>
+                              <p className="text-sm text-soft-gray/40">Permanently remove your account and all data.</p>
+                            </div>
+                            <button 
+                              onClick={() => {
+                                if(window.confirm('Are you absolutely sure you want to delete your account? This action cannot be undone.')) {
+                                  setIsLoggedIn(false);
+                                  addToast('Account deleted successfully.', 'error');
+                                }
+                              }}
+                              className="px-6 py-3 rounded-xl bg-rose-500 text-white font-bold hover:bg-rose-600 transition-all shadow-lg shadow-rose-500/20"
+                            >
+                              Delete Account
                             </button>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="pt-8 border-t border-white/5 space-y-6">
-                      <h3 className="text-xl font-bold text-rose-500 flex items-center gap-2">
-                        <Zap size={20} /> Danger Zone
-                      </h3>
-                      <div className="p-6 rounded-2xl bg-rose-500/5 border border-rose-500/20 flex items-center justify-between">
-                        <div>
-                          <p className="font-bold text-white">Delete Account</p>
-                          <p className="text-sm text-soft-gray/40">Permanently remove your account and all data.</p>
                         </div>
-                        <button 
-                          onClick={() => {
-                            if(window.confirm('Are you absolutely sure you want to delete your account? This action cannot be undone.')) {
-                              setIsLoggedIn(false);
-                              addToast('Account deleted successfully.', 'error');
-                            }
-                          }}
-                          className="px-6 py-3 rounded-xl bg-rose-500 text-white font-bold hover:bg-rose-600 transition-all shadow-lg shadow-rose-500/20"
-                        >
-                          Delete Account
-                        </button>
                       </div>
-                    </div>
+                    )}
 
                     <div className="pt-8 border-t border-white/5 flex justify-end gap-4">
                       <button className="px-8 py-4 rounded-2xl bg-white/5 text-white font-bold hover:bg-white/10 transition-all">Discard Changes</button>
@@ -1994,16 +3081,27 @@ export default function App() {
               </div>
             </motion.div>
           )}
+            </>
+          )}
         </div>
       </main>
+
+      <NotificationPanel 
+        isOpen={showNotificationPanel} 
+        onClose={() => setShowNotificationPanel(false)} 
+      />
+
+      <InvoiceModal 
+        isOpen={showInvoiceModal} 
+        onClose={() => setShowInvoiceModal(false)} 
+        invoice={selectedInvoice}
+      />
 
       <RoomTransferModal 
         isOpen={showTransferModal} 
         onClose={() => setShowTransferModal(false)} 
         onSubmit={() => addToast('Room transfer request submitted successfully!', 'success')}
       />
-
-      <ChatbotButton />
     </div>
   );
 }
